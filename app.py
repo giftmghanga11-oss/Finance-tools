@@ -35,9 +35,7 @@ with st.sidebar:
     st.title("Gift's Finance Tools")
     st.divider()
 
-    st.page_link(report, label="📊 Report")
-    st.page_link(bank, label="🏦 Bank Recons")
-
+    # M-Pesa link with custom icon, now first
     col1, col2 = st.columns([1, 6], gap="small", vertical_alignment="center")
     with col1:
         if ICON_PATH.exists():
@@ -47,6 +45,8 @@ with st.sidebar:
     with col2:
         st.page_link(mpesa, label="M-Pesa Statement Consolidator")
 
+    st.page_link(report, label="📊 Report")
+    st.page_link(bank, label="🏦 Bank Recons")
     st.page_link(c2b, label="📝 M-Pesa C2B Form Filler")
 
 nav.run()

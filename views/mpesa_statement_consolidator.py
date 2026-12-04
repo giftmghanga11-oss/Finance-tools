@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from converter import build_workbook, load_branches, mapping_csv, output_name, process_zip
-st.title("📒 Gift Mwanyumba M-Pesa statement consolidator")
+st.title("📒 M-Pesa statement consolidator")
 st.caption("Upload a zip of branch statements and get one workbook with a sheet per branch.")
 
 zf = st.file_uploader("Zipped folder of branch statements", type=["zip"])

@@ -44,7 +44,6 @@ APPS = [
     },
 ]
 
-# Update these with your actual handles, numbers, and links
 CONTACT_CHANNELS = [
     {
         "platform": "Facebook",
@@ -62,7 +61,7 @@ CONTACT_CHANNELS = [
         "handle": "Gift Mwanyumba",
         "detail": "Finance, accounting, and analytics profile",
         "cta_label": "View LinkedIn",
-        "url": "www.linkedin.com/in/gift-mwanyumba-aaa2162b4",
+        "url": "https://www.linkedin.com/in/gift-mwanyumba-aaa2162b4",
     },
     {
         "platform": "Instagram",
@@ -89,7 +88,7 @@ CONTACT_CHANNELS = [
         "handle": "SMS / Email Direct",
         "detail": "Send a direct message or email for inquiries",
         "cta_label": "Send Email",
-        "url": "giftmghanga11@gmail.com",
+        "url": "mailto:giftmghanga11@gmail.com",
     },
     {
         "platform": "Streamlit",
@@ -448,6 +447,17 @@ with contact_box:
         const dotsEl = document.getElementById("c-dots");
         const counterEl = document.getElementById("c-counter");
 
+        function normalizeUrl(rawUrl) {{
+          if (!rawUrl) return "#";
+          if (/^(https?:\/\/|mailto:|tel:|sms:)/i.test(rawUrl)) {{
+            return rawUrl;
+          }}
+          if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rawUrl)) {{
+            return "mailto:" + rawUrl;
+          }}
+          return "https://" + rawUrl;
+        }}
+
         function renderDots() {{
           dotsEl.innerHTML = "";
           channels.forEach((ch, i) => {{
@@ -467,7 +477,7 @@ with contact_box:
           handleEl.textContent = ch.handle;
           detailEl.textContent = ch.detail;
           ctaEl.textContent = ch.cta_label;
-          ctaEl.href = ch.url;
+          ctaEl.href = normalizeUrl(ch.url);
           ctaEl.style.background = ch.accent;
           counterEl.textContent = `${{i + 1}} / ${{channels.length}} · Auto-switching`;
           renderDots();

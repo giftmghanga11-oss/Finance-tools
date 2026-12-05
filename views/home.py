@@ -1,9 +1,11 @@
 import base64
 from datetime import datetime
+import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 # ------------------------------------------------------------------
 # Settings
@@ -39,6 +41,64 @@ APPS = [
         "icon": ROOT / "c2b_icon.png",
         "fallback": "📝",
         "page": "views/c2b_form_filler.py",
+    },
+]
+
+# Update these with your actual handles, numbers, and links
+CONTACT_CHANNELS = [
+    {
+        "platform": "Facebook",
+        "badge": "FB",
+        "accent": "#1877F2",
+        "handle": "Gift Mwanyumba",
+        "detail": "Connect on Facebook for updates and messages",
+        "cta_label": "Open Facebook",
+        "url": "https://www.facebook.com/",
+    },
+    {
+        "platform": "LinkedIn",
+        "badge": "IN",
+        "accent": "#0A66C2",
+        "handle": "Gift Mwanyumba",
+        "detail": "Finance, accounting, and analytics profile",
+        "cta_label": "View LinkedIn",
+        "url": "https://www.linkedin.com/",
+    },
+    {
+        "platform": "Instagram",
+        "badge": "IG",
+        "accent": "#E1306C",
+        "handle": "@your_instagram_handle",
+        "detail": "Follow along on Instagram",
+        "cta_label": "Open Instagram",
+        "url": "https://www.instagram.com/",
+    },
+    {
+        "platform": "WhatsApp",
+        "badge": "WA",
+        "accent": "#25D366",
+        "handle": "+254 7XX XXX XXX",
+        "detail": "Direct chat on WhatsApp for quick coordination",
+        "cta_label": "Chat on WhatsApp",
+        "url": "https://wa.me/254700000000",
+    },
+    {
+        "platform": "Direct Messaging",
+        "badge": "MSG",
+        "accent": "#38BDF8",
+        "handle": "SMS / Email Direct",
+        "detail": "Send a direct message or email for inquiries",
+        "cta_label": "Send Email",
+        "url": "mailto:your.email@example.com",
+    },
+    {
+        "platform": "GitHub",
+        "badge": "GH",
+        "accent": "#A855F7",
+        "handle": "@your_github_username",
+        "detail": "Explore Python automation, reconciliations, and scripts",
+        "cta_label": "Visit GitHub",
+        "url": "https://github.com/",
     },
 ]
 
@@ -109,14 +169,16 @@ st.markdown(
         color: #9fb0c3;
         font-size: 0.9rem;
     }}
-    /* Wrap the entire My Apps block (heading + all rows of icons) in one faint shape */
-    [data-testid="stVerticalBlock"]:has(.my-apps-marker) {{
+    /* Wrap My Apps and Contact sections in matching single rounded faint blocks */
+    [data-testid="stVerticalBlock"]:has(.my-apps-marker),
+    [data-testid="stVerticalBlock"]:has(.contact-marker) {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
         border-radius: 22px;
         padding: 1.5rem 2rem 2rem 2rem !important;
+        margin-bottom: 1.75rem;
     }}
-    .my-apps-title {{
+    .section-heading {{
         margin: 0 0 1.25rem 0;
         font-size: 1.25rem;
         font-weight: 600;
@@ -171,7 +233,7 @@ st.markdown(
 apps_box = st.container()
 with apps_box:
     st.markdown(
-        '<div class="my-apps-marker"></div><div class="my-apps-title">My Apps</div>',
+        '<div class="my-apps-marker"></div><div class="section-heading">My Apps</div>',
         unsafe_allow_html=True,
     )
 
@@ -195,3 +257,243 @@ with apps_box:
         for col, app in zip(cols, APPS[i : i + 2]):
             with col:
                 app_card(app)
+
+# ------------------------------------------------------------------
+# Contact Section: auto-transitioning channel showcase
+# ------------------------------------------------------------------
+contact_box = st.container()
+with contact_box:
+    st.markdown(
+        '<div class="contact-marker"></div><div class="section-heading">Contact Me</div>',
+        unsafe_allow_html=True,
+    )
+
+    channels_json = json.dumps(CONTACT_CHANNELS)
+    carousel_html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <style>
+        * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+        body {{ margin: 0; background: transparent; color: #f0f6fc; }}
+        .stage {{
+          position: relative;
+          border-radius: 18px;
+          background: rgba(13, 27, 42, 0.72);
+          border: 1px solid rgba(230, 237, 243, 0.12);
+          padding: 1.35rem 1.5rem;
+          overflow: hidden;
+        }}
+        .slide {{
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 1.25rem;
+          transition: opacity 0.45s ease, transform 0.45s ease;
+        }}
+        .slide.is-fading {{
+          opacity: 0;
+          transform: translateY(8px);
+        }}
+        .left-group {{
+          display: flex;
+          align-items: center;
+          gap: 1.15rem;
+          min-width: 0;
+        }}
+        .badge {{
+          flex: 0 0 auto;
+          width: 60px;
+          height: 60px;
+          border-radius: 16px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-weight: 700;
+          font-size: 1rem;
+          letter-spacing: 0.04em;
+          color: #ffffff;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+        }}
+        .meta {{
+          min-width: 0;
+        }}
+        .platform {{
+          font-size: 0.8rem;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          color: #9fb0c3;
+          margin-bottom: 0.15rem;
+        }}
+        .handle {{
+          font-size: 1.2rem;
+          font-weight: 700;
+          color: #f0f6fc;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }}
+        .detail {{
+          font-size: 0.92rem;
+          color: #c5d1de;
+          margin-top: 0.2rem;
+        }}
+        .right-group {{
+          display: flex;
+          align-items: center;
+          gap: 0.65rem;
+          flex: 0 0 auto;
+        }}
+        .cta-btn {{
+          display: inline-block;
+          padding: 0.55rem 1rem;
+          border-radius: 10px;
+          color: #ffffff !important;
+          text-decoration: none;
+          font-weight: 600;
+          font-size: 0.9rem;
+          transition: filter 0.15s ease, transform 0.15s ease;
+        }}
+        .cta-btn:hover {{
+          filter: brightness(1.1);
+          transform: translateY(-1px);
+        }}
+        .nav-btn {{
+          background: rgba(255, 255, 255, 0.07);
+          color: #e6edf3;
+          border: 1px solid rgba(230, 237, 243, 0.16);
+          border-radius: 10px;
+          width: 36px;
+          height: 36px;
+          cursor: pointer;
+          font-size: 1rem;
+        }}
+        .nav-btn:hover {{
+          background: rgba(255, 255, 255, 0.14);
+        }}
+        .footer-bar {{
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-top: 1rem;
+          padding-top: 0.75rem;
+          border-top: 1px solid rgba(230, 237, 243, 0.08);
+        }}
+        .dots {{
+          display: flex;
+          gap: 0.45rem;
+          align-items: center;
+        }}
+        .dot {{
+          width: 9px;
+          height: 9px;
+          border-radius: 999px;
+          border: none;
+          padding: 0;
+          cursor: pointer;
+          background: rgba(159, 176, 195, 0.35);
+          transition: width 0.25s ease, background 0.25s ease;
+        }}
+        .dot.active {{
+          width: 22px;
+          background: #38bdf8;
+        }}
+        .counter {{
+          font-size: 0.8rem;
+          color: #9fb0c3;
+        }}
+        @media (max-width: 720px) {{
+          .slide {{ flex-direction: column; align-items: flex-start; }}
+          .right-group {{ width: 100%; justify-content: flex-start; }}
+        }}
+      </style>
+    </head>
+    <body>
+      <div class="stage" id="contact-stage">
+        <div class="slide" id="contact-slide">
+          <div class="left-group">
+            <div class="badge" id="c-badge"></div>
+            <div class="meta">
+              <div class="platform" id="c-platform"></div>
+              <div class="handle" id="c-handle"></div>
+              <div class="detail" id="c-detail"></div>
+            </div>
+          </div>
+          <div class="right-group">
+            <button class="nav-btn" id="prev-btn" title="Previous">‹</button>
+            <button class="nav-btn" id="next-btn" title="Next">›</button>
+            <a class="cta-btn" id="c-cta" href="#" target="_blank" rel="noopener noreferrer"></a>
+          </div>
+        </div>
+        <div class="footer-bar">
+          <div class="dots" id="c-dots"></div>
+          <div class="counter" id="c-counter"></div>
+        </div>
+      </div>
+
+      <script>
+        const channels = {channels_json};
+        const INTERVAL_MS = 4000;
+        let idx = 0;
+        let paused = false;
+        let timer = null;
+
+        const slideEl = document.getElementById("contact-slide");
+        const stageEl = document.getElementById("contact-stage");
+        const badgeEl = document.getElementById("c-badge");
+        const platformEl = document.getElementById("c-platform");
+        const handleEl = document.getElementById("c-handle");
+        const detailEl = document.getElementById("c-detail");
+        const ctaEl = document.getElementById("c-cta");
+        const dotsEl = document.getElementById("c-dots");
+        const counterEl = document.getElementById("c-counter");
+
+        function renderDots() {{
+          dotsEl.innerHTML = "";
+          channels.forEach((ch, i) => {{
+            const b = document.createElement("button");
+            b.className = "dot" + (i === idx ? " active" : "");
+            b.title = ch.platform;
+            b.onclick = () => goTo(i);
+            dotsEl.appendChild(b);
+          }});
+        }}
+
+        function applyContent(i) {{
+          const ch = channels[i];
+          badgeEl.textContent = ch.badge;
+          badgeEl.style.background = ch.accent;
+          platformEl.textContent = ch.platform;
+          handleEl.textContent = ch.handle;
+          detailEl.textContent = ch.detail;
+          ctaEl.textContent = ch.cta_label;
+          ctaEl.href = ch.url;
+          ctaEl.style.background = ch.accent;
+          counterEl.textContent = `${{i + 1}} / ${{channels.length}} · Auto-switching`;
+          renderDots();
+        }}
+
+        function goTo(nextIdx) {{
+          slideEl.classList.add("is-fading");
+          setTimeout(() => {{
+            idx = (nextIdx + channels.length) % channels.length;
+            applyContent(idx);
+            slideEl.classList.remove("is-fading");
+          }}, 220);
+        }}
+
+        document.getElementById("prev-btn").onclick = () => goTo(idx - 1);
+        document.getElementById("next-btn").onclick = () => goTo(idx + 1);
+
+        stageEl.addEventListener("mouseenter", () => {{ paused = true; }});
+        stageEl.addEventListener("mouseleave", () => {{ paused = false; }});
+
+        applyContent(0);
+        timer = setInterval(() => {{
+          if (!paused) goTo(idx + 1);
+        }}, INTERVAL_MS);
+      </script>
+    </body>
+    </html>
+    """
+    components.html(carousel_html, height=195)

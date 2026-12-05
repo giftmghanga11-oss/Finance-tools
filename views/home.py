@@ -695,18 +695,18 @@ st.markdown(
     .oa-row { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: -0.5rem; }
     .oa-link {
         display: inline-flex; align-items: center; justify-content: center;
-        width: 96px; height: 96px; border-radius: 24px;
+        height: 72px; border-radius: 18px;
         border: 2px solid rgba(0, 214, 57, 0.65);
         box-shadow: 0 0 0 5px rgba(0, 214, 57, 0.12);
         background: #000; overflow: hidden; text-decoration: none !important;
         transition: transform 0.18s ease, box-shadow 0.18s ease;
     }
     .oa-link:hover {
-        transform: scale(1.08);
+        transform: scale(1.06);
         box-shadow: 0 0 0 5px rgba(0, 214, 57, 0.22), 0 0 22px rgba(0, 214, 57, 0.55);
     }
-    .oa-link img { width: 100%; height: 100%; display: block; }
-    .oa-fallback { font-size: 2.6rem; }
+    .oa-link img { height: 100%; width: auto; display: block; }
+    .oa-fallback { font-size: 2.2rem; padding: 0 1.2rem; }
     </style>
     """,
     unsafe_allow_html=True,

@@ -173,7 +173,8 @@ st.markdown(
     /* My Apps and Contact sections: matching faint rounded blocks.
        Targeted by container key, so only these two boxes are styled. */
     .st-key-apps_box,
-    .st-key-contact_box {{
+    .st-key-contact_box,
+    .st-key-tools_box {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
         border-radius: 22px;
@@ -505,3 +506,123 @@ with contact_box:
     </html>
     """
     components.html(carousel_html, height=240)
+
+# ------------------------------------------------------------------
+# Tools: two calculators and two KRA iTax checker links
+# ------------------------------------------------------------------
+PIN_CHECKER_URL = "https://itax.kra.go.ke/KRA-Portal/pinChecker.htm?actionCode=loadPage&viewType=static"
+INVOICE_CHECKER_URL = "https://itax.kra.go.ke/KRA-Portal/invoiceNumberChecker.htm?actionCode=loadPageInvoiceNumber"
+
+
+def kes(x: float) -> str:
+    return f"KES {x:,.2f}"
+
+
+# A fragment, so typing in a calculator only refreshes this section
+# (the contact carousel above does not restart).
+@st.fragment
+def tools_section():
+    with st.container(key="tools_box"):
+        st.markdown('<div class="section-heading">Tools</div>', unsafe_allow_html=True)
+
+        with st.expander("Tax rates used by the calculators"):
+            r1, r2 = st.columns(2)
+            vat_pct = r1.number_input(
+                "VAT rate (%)", min_value=0.0, max_value=100.0,
+                value=16.0, step=0.5, key="tool_vat_pct",
+            )
+            wh_pct = r2.number_input(
+                "Withholding VAT rate (%)", min_value=0.0, max_value=100.0,
+                value=2.0, step=0.5, key="tool_wh_pct",
+            )
+        vat = vat_pct / 100
+        wh = wh_pct / 100
+
+        left, right = st.columns(2, gap="large")
+
+        # ---------- 1. Withholding VAT calculator ----------
+        with left:
+            with st.container(border=True):
+                st.markdown("**Withholding VAT calculator**")
+                total = st.number_input(
+                    "Total invoice amount (KES)", min_value=0.0, value=0.0,
+                    step=1000.0, format="%.2f", key="wh_total",
+                )
+                incl = st.checkbox("Amount includes VAT", value=True, key="wh_incl")
+
+                taxable = total / (1 + vat) if incl else total
+                vat_amt = taxable * vat
+                gross = taxable + vat_amt
+                wh_amt = taxable * wh
+                pays = gross - wh_amt
+
+                st.metric("Withholding VAT", kes(wh_amt))
+                st.metric("Amount the customer will pay", kes(pays))
+                st.caption(
+                    f"Taxable value {kes(taxable)} · VAT {kes(vat_amt)} · "
+                    f"Invoice total {kes(gross)}. Withheld at {wh_pct:g}% of the taxable value, "
+                    "when the customer is an appointed withholding VAT agent."
+                )
+
+        # ---------- 2. Discount and VAT calculator ----------
+        with right:
+            with st.container(border=True):
+                st.markdown("**Discount and VAT calculator**")
+                mode = st.radio(
+                    "Direction",
+                    ["Down: from invoice total", "Up: from amount less tax"],
+                    horizontal=True, label_visibility="collapsed", key="disc_mode",
+                )
+                disc_pct = st.number_input(
+                    "Discount (%)", min_value=0.0, max_value=99.99,
+                    value=0.0, step=0.5, key="disc_pct",
+                )
+                d = disc_pct / 100
+
+                if mode.startswith("Down"):
+                    inv = st.number_input(
+                        "Total invoice amount, VAT inclusive (KES)", min_value=0.0,
+                        value=0.0, step=1000.0, format="%.2f", key="disc_total",
+                    )
+                    disc_amt = inv * d
+                    after = inv - disc_amt
+                    net = after / (1 + vat)
+                    st.metric("Amount less tax (after discount)", kes(net))
+                    st.caption(
+                        f"Discount {kes(disc_amt)} · Total after discount {kes(after)} · "
+                        f"VAT {kes(after - net)}"
+                    )
+                else:
+                    net = st.number_input(
+                        "Amount less tax, after discount (KES)", min_value=0.0,
+                        value=0.0, step=1000.0, format="%.2f", key="disc_net",
+                    )
+                    before_net = net / (1 - d)
+                    st.metric("Total payable, VAT inclusive", kes(net * (1 + vat)))
+                    st.caption(
+                        f"Before discount (less tax) {kes(before_net)} · "
+                        f"Discount {kes(before_net - net)} · VAT {kes(net * vat)} · "
+                        f"Before discount (VAT inclusive) {kes(before_net * (1 + vat))}"
+                    )
+
+        # ---------- 3 and 4. KRA iTax checkers ----------
+        c1, c2 = st.columns(2, gap="large")
+        with c1:
+            with st.container(border=True):
+                st.markdown("**KRA PIN checker**")
+                st.caption("Check a customer's or supplier's PIN on the KRA iTax portal.")
+                st.link_button(
+                    "Open PIN checker", PIN_CHECKER_URL,
+                    icon=":material/badge:", use_container_width=True,
+                )
+        with c2:
+            with st.container(border=True):
+                st.markdown("**KRA invoice number checker**")
+                st.caption("Verify an invoice number on the KRA iTax portal.")
+                st.link_button(
+                    "Open invoice number checker", INVOICE_CHECKER_URL,
+                    icon=":material/receipt_long:", use_container_width=True,
+                )
+
+
+tools_section()

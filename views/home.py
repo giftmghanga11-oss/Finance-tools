@@ -22,8 +22,8 @@ APPS = [
         "page": "views/report.py",
     },
     {
-        "slug": "bank_recons",
-        "title": "Bank Recons",
+        "slug": "bank_reconciliation",
+        "title": "Bank Reconciliation",
         "icon": ROOT / "bank_icon.png",
         "fallback": "🏦",
         "page": "views/bank_recons.py",

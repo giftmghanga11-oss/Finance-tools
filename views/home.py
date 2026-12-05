@@ -478,7 +478,7 @@ with contact_box:
           ctaEl.textContent = ch.cta_label;
           ctaEl.href = normalizeUrl(ch.url);
           ctaEl.style.background = ch.accent;
-          counterEl.textContent = `${{i + 1}} / ${{channels.length}} · `;
+          counterEl.textContent = `${{i + 1}} / ${{channels.length}} · Auto-switching`;
           renderDots();
         }}
 
@@ -511,18 +511,23 @@ with contact_box:
 # Tools: two calculators and two KRA iTax checker links
 # ------------------------------------------------------------------
 KRA_ICON = ROOT / "kra_icon.png"
+DISCOUNT_ICON = ROOT / "discount_icon.png"
 
 
-def kra_title(text: str) -> str:
-    """Card title with the KRA logo before it (plain title if the image is missing)."""
-    if KRA_ICON.exists():
-        src = img_to_data_uri(str(KRA_ICON))
+def icon_title(icon_path: Path, alt: str, text: str) -> str:
+    """Card title with an icon before it (plain title if the image is missing)."""
+    if icon_path.exists():
+        src = img_to_data_uri(str(icon_path))
         return (
             '<div style="display:flex;align-items:center;gap:0.6rem;">'
-            f'<img src="{src}" alt="KRA" style="height:2rem;width:auto;border-radius:6px;" />'
+            f'<img src="{src}" alt="{alt}" style="height:2rem;width:auto;border-radius:6px;" />'
             f'<strong>{text}</strong></div>'
         )
     return f"**{text}**"
+
+
+def kra_title(text: str) -> str:
+    return icon_title(KRA_ICON, "KRA", text)
 
 
 PIN_CHECKER_URL = "https://itax.kra.go.ke/KRA-Portal/pinChecker.htm?actionCode=loadPage&viewType=static"
@@ -582,7 +587,7 @@ def tools_section():
         # ---------- 2. Discount and VAT calculator ----------
         with right:
             with st.container(border=True):
-                st.markdown("**Discount and VAT calculator**")
+                st.markdown(icon_title(DISCOUNT_ICON, "Discount", "Discount and VAT calculator"), unsafe_allow_html=True)
                 mode = st.radio(
                     "Direction",
                     ["Down: from invoice total", "Up: from amount less tax"],

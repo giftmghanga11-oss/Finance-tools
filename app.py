@@ -1,12 +1,11 @@
 import streamlit as st
-from pathlib import Path
 
-BASE_DIR = Path(__file__).parent
-MPESA_ICON = BASE_DIR / "mpesa_icon.png"
-REPORTS_ICON = BASE_DIR / "reports_icon.png"
-BANK_ICON = BASE_DIR / "bank_icon.png"
-
-st.set_page_config(page_title="Gift's Finance Tools", page_icon="💼", layout="wide")
+st.set_page_config(
+    page_title="Gift's Finance Tools",
+    page_icon="💼",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 # ---------- Global look: navy with faded hexagons ----------
 st.markdown(
@@ -21,9 +20,10 @@ st.markdown(
     }
     [data-testid="stHeader"] { background: transparent; }
 
-    /* Align the custom icons in the sidebar */
-    section[data-testid="stSidebar"] div[data-testid="stImage"] { padding-left: 0.5rem; }
-    section[data-testid="stSidebar"] div[data-testid="stImage"] img { margin: 0; }
+    /* No sidebar at all */
+    section[data-testid="stSidebar"],
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] { display: none !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -36,34 +36,10 @@ report = st.Page("views/report.py", title="Report")
 bank = st.Page("views/bank_recons.py", title="Bank Recons")
 c2b = st.Page("views/c2b_form_filler.py", title="M-Pesa C2B Form Filler")
 
-pages = [home, mpesa, report, bank, c2b]
+nav = st.navigation([home, report, mpesa, bank, c2b], position="hidden")
 
-# Call navigation once, hidden, and use our own sidebar menu
-nav = st.navigation(pages, position="hidden")
-
-ICON_SIZE = 22
-
-
-def nav_item(page, label, icon_path=None, fallback="•"):
-    """One sidebar row: image icon (or emoji fallback) + page link."""
-    col1, col2 = st.columns([1, 6], gap="small", vertical_alignment="center")
-    with col1:
-        if icon_path is not None and icon_path.exists():
-            st.image(str(icon_path), width=ICON_SIZE)
-        else:
-            st.write(fallback)
-    with col2:
-        st.page_link(page, label=label)
-
-
-with st.sidebar:
-    st.title("Gift's Finance Tools")
-    st.divider()
-
-    nav_item(home, "Home", None, "🏠")
-    nav_item(report, "Report", REPORTS_ICON, "📊")
-    nav_item(mpesa, "M-Pesa Statement Consolidator", MPESA_ICON, "📱")
-    nav_item(bank, "Bank Recons", BANK_ICON, "🏦")
-    nav_item(c2b, "M-Pesa C2B Form Filler", None, "📝")
+# On every page except Home, show a way back
+if nav.title != "Home":
+    st.page_link(home, label="Back to Home", icon=":material/arrow_back:")
 
 nav.run()

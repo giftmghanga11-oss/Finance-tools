@@ -68,7 +68,7 @@ CONTACT_CHANNELS = [
         "platform": "Instagram",
         "badge": "IG",
         "accent": "#E1306C",
-        "handle": "@your_instagram_handle",
+        "handle": "Gift_oben",
         "detail": "Follow along on Instagram",
         "cta_label": "Open Instagram",
         "url": "https://www.instagram.com/gift_oben",

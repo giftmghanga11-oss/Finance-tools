@@ -88,7 +88,8 @@ CONTACT_CHANNELS = [
         "handle": "Giftmghanga11@gmail.com",
         "detail": "Send a direct message or email for inquiries",
         "cta_label": "Send Email",
-        "url": "mailto:giftmghanga11@gmail.com",
+        # mailto: links are blocked inside Streamlit's sandboxed iframe, so open Gmail's compose window instead
+        "url": "https://mail.google.com/mail/?view=cm&fs=1&to=giftmghanga11@gmail.com&su=Inquiry%20from%20Finance%20Tools",
     },
     {
         "platform": "Streamlit",

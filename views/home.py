@@ -514,16 +514,20 @@ KRA_ICON = ROOT / "kra_icon.png"
 DISCOUNT_ICON = ROOT / "discount_icon.png"
 
 
+TITLE_BG = "#E25822"   # flame orange behind the tool titles
+
+
 def icon_title(icon_path: Path, alt: str, text: str) -> str:
-    """Card title with an icon before it (plain title if the image is missing)."""
+    """Tool card title on a flame-orange strip, with an icon before it (if the image exists)."""
+    img = ""
     if icon_path.exists():
         src = img_to_data_uri(str(icon_path))
-        return (
-            '<div style="display:flex;align-items:center;gap:0.6rem;">'
-            f'<img src="{src}" alt="{alt}" style="height:2rem;width:auto;border-radius:6px;" />'
-            f'<strong>{text}</strong></div>'
-        )
-    return f"**{text}**"
+        img = f'<img src="{src}" alt="{alt}" style="height:2rem;width:auto;border-radius:6px;" />'
+    return (
+        f'<div style="display:flex;align-items:center;gap:0.6rem;background:{TITLE_BG};'
+        'color:#ffffff;padding:0.5rem 0.75rem;border-radius:10px;margin-bottom:0.4rem;">'
+        f'{img}<strong>{text}</strong></div>'
+    )
 
 
 def kra_title(text: str) -> str:

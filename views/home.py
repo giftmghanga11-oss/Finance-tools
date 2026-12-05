@@ -85,17 +85,17 @@ CONTACT_CHANNELS = [
         "platform": "Direct Messaging",
         "badge": "MSG",
         "accent": "#38BDF8",
-        "handle": "giftmghanga11@gmail.com",
-        "detail": "Send a direct email for inquiries",
+        "handle": "SMS / Email Direct",
+        "detail": "Send a direct message or email for inquiries",
         "cta_label": "Send Email",
-        "url": "mailto:giftmghanga11@gmail.com?subject=Inquiry%20from%20Gift's%20Finance%20Tools",
+        "url": "mailto:giftmghanga11@gmail.com",
     },
     {
         "platform": "Streamlit",
         "badge": "ST",
         "accent": "#A855F7",
         "handle": "giftmghanga11-oss",
-        "detail": "Explore Python automation, reconciliations, and business solutions",
+        "detail": "Explore Python automation, reconciliations, and business solution",
         "cta_label": "Visit Streamlit",
         "url": "https://share.streamlit.io/user/giftmghanga11-oss",
     },
@@ -168,27 +168,14 @@ st.markdown(
         color: #9fb0c3;
         font-size: 0.9rem;
     }}
-    /* My Apps container */
-    [data-testid="stVerticalBlock"]:has(.my-apps-marker) {{
+    /* Wrap My Apps and Contact sections in matching single rounded faint blocks */
+    [data-testid="stVerticalBlock"]:has(.my-apps-marker),
+    [data-testid="stVerticalBlock"]:has(.contact-marker) {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
         border-radius: 22px;
         padding: 1.5rem 2rem 2rem 2rem !important;
         margin-bottom: 1.75rem;
-    }}
-    /* Wider Contact Me container extending closer to screen edges */
-    [data-testid="stVerticalBlock"]:has(.contact-marker) {{
-        background: rgba(255, 255, 255, 0.035);
-        border: 1px solid rgba(230, 237, 243, 0.08);
-        border-radius: 22px;
-        margin-left: -1.75rem;
-        margin-right: -1.75rem;
-        width: calc(100% + 3.5rem) !important;
-        padding: 1.5rem 1.75rem 1.75rem 1.75rem !important;
-        margin-bottom: 1.75rem;
-    }}
-    [data-testid="stVerticalBlock"]:has(.contact-marker) iframe {{
-        width: 100% !important;
     }}
     .section-heading {{
         margin: 0 0 1.25rem 0;
@@ -271,7 +258,7 @@ with apps_box:
                 app_card(app)
 
 # ------------------------------------------------------------------
-# Contact Section: wide auto-transitioning channel showcase
+# Contact Section: auto-transitioning channel showcase
 # ------------------------------------------------------------------
 contact_box = st.container()
 with contact_box:
@@ -287,21 +274,20 @@ with contact_box:
     <head>
       <style>
         * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
-        html, body {{ width: 100%; margin: 0; background: transparent; color: #f0f6fc; }}
+        body {{ margin: 0; background: transparent; color: #f0f6fc; }}
         .stage {{
-          width: 100%;
           position: relative;
           border-radius: 18px;
           background: rgba(13, 27, 42, 0.72);
           border: 1px solid rgba(230, 237, 243, 0.12);
-          padding: 1.5rem 2rem;
+          padding: 1.35rem 1.5rem;
           overflow: hidden;
         }}
         .slide {{
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 1.5rem;
+          gap: 1.25rem;
           transition: opacity 0.45s ease, transform 0.45s ease;
         }}
         .slide.is-fading {{
@@ -311,19 +297,19 @@ with contact_box:
         .left-group {{
           display: flex;
           align-items: center;
-          gap: 1.25rem;
+          gap: 1.15rem;
           min-width: 0;
         }}
         .badge {{
           flex: 0 0 auto;
-          width: 64px;
-          height: 64px;
+          width: 60px;
+          height: 60px;
           border-radius: 16px;
           display: flex;
           align-items: center;
           justify-content: center;
           font-weight: 700;
-          font-size: 1.05rem;
+          font-size: 1rem;
           letter-spacing: 0.04em;
           color: #ffffff;
           box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
@@ -339,7 +325,7 @@ with contact_box:
           margin-bottom: 0.15rem;
         }}
         .handle {{
-          font-size: 1.25rem;
+          font-size: 1.2rem;
           font-weight: 700;
           color: #f0f6fc;
           white-space: nowrap;
@@ -347,7 +333,7 @@ with contact_box:
           text-overflow: ellipsis;
         }}
         .detail {{
-          font-size: 0.95rem;
+          font-size: 0.92rem;
           color: #c5d1de;
           margin-top: 0.2rem;
         }}
@@ -359,12 +345,12 @@ with contact_box:
         }}
         .cta-btn {{
           display: inline-block;
-          padding: 0.6rem 1.15rem;
+          padding: 0.55rem 1rem;
           border-radius: 10px;
           color: #ffffff !important;
           text-decoration: none;
           font-weight: 600;
-          font-size: 0.92rem;
+          font-size: 0.9rem;
           transition: filter 0.15s ease, transform 0.15s ease;
         }}
         .cta-btn:hover {{
@@ -376,8 +362,8 @@ with contact_box:
           color: #e6edf3;
           border: 1px solid rgba(230, 237, 243, 0.16);
           border-radius: 10px;
-          width: 38px;
-          height: 38px;
+          width: 36px;
+          height: 36px;
           cursor: pointer;
           font-size: 1rem;
         }}
@@ -388,7 +374,7 @@ with contact_box:
           display: flex;
           align-items: center;
           justify-content: space-between;
-          margin-top: 1.1rem;
+          margin-top: 1rem;
           padding-top: 0.75rem;
           border-top: 1px solid rgba(230, 237, 243, 0.08);
         }}
@@ -435,7 +421,7 @@ with contact_box:
           <div class="right-group">
             <button class="nav-btn" id="prev-btn" title="Previous">‹</button>
             <button class="nav-btn" id="next-btn" title="Next">›</button>
-            <a class="cta-btn" id="c-cta" href="#" target="_top" rel="noopener noreferrer"></a>
+            <a class="cta-btn" id="c-cta" href="#" target="_blank" rel="noopener noreferrer"></a>
           </div>
         </div>
         <div class="footer-bar">
@@ -520,4 +506,4 @@ with contact_box:
     </body>
     </html>
     """
-    components.html(carousel_html, height=205)
+    components.html(carousel_html, height=195)

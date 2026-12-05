@@ -64,11 +64,11 @@ def img_to_data_uri(path_str: str) -> str:
 # ------------------------------------------------------------------
 hour = datetime.now(ZoneInfo("Africa/Nairobi")).hour
 if hour < 12:
-    greeting = "Good morning"
+    greeting = "Good morning,"
 elif hour < 17:
-    greeting = "Good afternoon"
+    greeting = "Good afternoon,"
 else:
-    greeting = "Good evening"
+    greeting = "Good evening,"
 
 # ------------------------------------------------------------------
 # Styles (this page only)
@@ -80,7 +80,7 @@ st.markdown(
         display: none !important;
     }}
     .block-container {{
-        padding: 5.4rem {SIDE_PAD} 3rem {SIDE_PAD} !important;
+        padding: 5.8rem {SIDE_PAD} 3rem {SIDE_PAD} !important;
         max-width: 100% !important;
     }}
     .sticky-topbar {{
@@ -94,9 +94,9 @@ st.markdown(
         border-bottom: 1px solid rgba(230, 237, 243, 0.22);
         padding: 0.7rem {SIDE_PAD};
         display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 1rem;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.15rem;
     }}
     .sticky-topbar h1 {{
         margin: 0;
@@ -109,7 +109,6 @@ st.markdown(
         margin: 0;
         color: #9fb0c3;
         font-size: 0.9rem;
-        white-space: nowrap;
     }}
     .icon-link {{
         display: block;

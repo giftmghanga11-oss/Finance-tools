@@ -29,13 +29,14 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ---------- Pages (first one is the landing page) ----------
+# ---------- Pages (Home is the landing page) ----------
+home = st.Page("views/home.py", title="Home", default=True)
 mpesa = st.Page("views/mpesa_statement_consolidator.py", title="M-Pesa Statement Consolidator")
 report = st.Page("views/report.py", title="Report")
 bank = st.Page("views/bank_recons.py", title="Bank Recons")
 c2b = st.Page("views/c2b_form_filler.py", title="M-Pesa C2B Form Filler")
 
-pages = [mpesa, report, bank, c2b]
+pages = [home, mpesa, report, bank, c2b]
 
 # Call navigation once, hidden, and use our own sidebar menu
 nav = st.navigation(pages, position="hidden")
@@ -59,8 +60,9 @@ with st.sidebar:
     st.title("Gift's Finance Tools")
     st.divider()
 
-    nav_item(mpesa, "M-Pesa Statement Consolidator", MPESA_ICON, "📱")
+    nav_item(home, "Home", None, "🏠")
     nav_item(report, "Report", REPORTS_ICON, "📊")
+    nav_item(mpesa, "M-Pesa Statement Consolidator", MPESA_ICON, "📱")
     nav_item(bank, "Bank Recons", BANK_ICON, "🏦")
     nav_item(c2b, "M-Pesa C2B Form Filler", None, "📝")
 

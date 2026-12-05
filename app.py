@@ -2,7 +2,9 @@ import streamlit as st
 from pathlib import Path
 
 BASE_DIR = Path(__file__).parent
-ICON_PATH = BASE_DIR / "mpesa_icon.png"
+MPESA_ICON = BASE_DIR / "mpesa_icon.png"
+REPORTS_ICON = BASE_DIR / "reports_icon.png"
+BANK_ICON = BASE_DIR / "bank_icon.png"
 
 st.set_page_config(page_title="Gift's Finance Tools", page_icon="💼", layout="wide")
 
@@ -19,7 +21,7 @@ st.markdown(
     }
     [data-testid="stHeader"] { background: transparent; }
 
-    /* Align the custom M-Pesa icon in the sidebar */
+    /* Align the custom icons in the sidebar */
     section[data-testid="stSidebar"] div[data-testid="stImage"] { padding-left: 0.5rem; }
     section[data-testid="stSidebar"] div[data-testid="stImage"] img { margin: 0; }
     </style>
@@ -38,21 +40,28 @@ pages = [mpesa, report, bank, c2b]
 # Call navigation once, hidden, and use our own sidebar menu
 nav = st.navigation(pages, position="hidden")
 
+ICON_SIZE = 22
+
+
+def nav_item(page, label, icon_path=None, fallback="•"):
+    """One sidebar row: image icon (or emoji fallback) + page link."""
+    col1, col2 = st.columns([1, 6], gap="small", vertical_alignment="center")
+    with col1:
+        if icon_path is not None and icon_path.exists():
+            st.image(str(icon_path), width=ICON_SIZE)
+        else:
+            st.write(fallback)
+    with col2:
+        st.page_link(page, label=label)
+
+
 with st.sidebar:
     st.title("Gift's Finance Tools")
     st.divider()
 
-    col1, col2 = st.columns([1, 6], gap="small", vertical_alignment="center")
-    with col1:
-        if ICON_PATH.exists():
-            st.image(str(ICON_PATH), width=22)
-        else:
-            st.write("📱")
-    with col2:
-        st.page_link(mpesa, label="M-Pesa Statement Consolidator")
-
-    st.page_link(report, label="📊     Report")
-    st.page_link(bank, label="🏦 Bank Recons")
-    st.page_link(c2b, label="📝 M-Pesa C2B Form Filler")
+    nav_item(mpesa, "M-Pesa Statement Consolidator", MPESA_ICON, "📱")
+    nav_item(report, "Report", REPORTS_ICON, "📊")
+    nav_item(bank, "Bank Recons", BANK_ICON, "🏦")
+    nav_item(c2b, "M-Pesa C2B Form Filler", None, "📝")
 
 nav.run()

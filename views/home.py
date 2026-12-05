@@ -25,7 +25,7 @@ APPS = [
      "fallback": "📱",
      "page": "views/mpesa_statement_consolidator.py"},
     {"title": "M-Pesa C2B Form Filler",
-     "icon": None,                    # no image yet: shows the emoji instead
+     "icon": ROOT / "c2b_icon.png",
      "fallback": "📝",
      "page": "views/c2b_form_filler.py"},
 ]

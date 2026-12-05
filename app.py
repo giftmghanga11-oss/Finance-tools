@@ -51,7 +51,7 @@ with st.sidebar:
     with col2:
         st.page_link(mpesa, label="M-Pesa Statement Consolidator")
 
-    st.page_link(report, label="📊 Report")
+    st.page_link(report, label="📊     Report")
     st.page_link(bank, label="🏦 Bank Recons")
     st.page_link(c2b, label="📝 M-Pesa C2B Form Filler")
 

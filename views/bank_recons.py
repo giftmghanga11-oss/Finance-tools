@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pandas as pd
 pd.set_option("styler.render.max_elements", 2_000_000)
 import streamlit as st
@@ -22,8 +24,34 @@ from reconciliation import (
     repair_cashbook_dataframe,
 )
 
-st.title("🏦 Bank Reconciliation")
-st.caption("Bank details • Variance • Cashbook")
+ROOT_DIR = Path(__file__).resolve().parent.parent
+ICON_PATH = ROOT_DIR / "bank_icon.png"
+
+# ---------- Styling (matches the M-Pesa page) ----------
+st.markdown(
+    """
+    <style>
+    .block-container { padding-top: 2.5rem; }
+    h1 { font-size: 2rem !important; margin-bottom: 0 !important; padding: 0 !important; }
+    .subtitle { color: #9fb0c3; margin: 0 0 1.25rem 0; font-size: 0.95rem; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ---------- Header ----------
+col_icon, col_title = st.columns([1, 14], vertical_alignment="center", gap="small")
+with col_icon:
+    if ICON_PATH.exists():
+        st.image(str(ICON_PATH), width=44)
+    else:
+        st.markdown("## 🏦")
+with col_title:
+    st.title("Bank Reconciliation")
+st.markdown(
+    '<p class="subtitle">Bank details • Variance • Cashbook</p>',
+    unsafe_allow_html=True,
+)
 
 with st.sidebar:
     st.header("Reconciliation settings")

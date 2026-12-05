@@ -478,7 +478,7 @@ with contact_box:
           ctaEl.textContent = ch.cta_label;
           ctaEl.href = normalizeUrl(ch.url);
           ctaEl.style.background = ch.accent;
-          counterEl.textContent = `${{i + 1}} / ${{channels.length}} · Auto-switching`;
+          counterEl.textContent = `${{i + 1}} / ${{channels.length}} · `;
           renderDots();
         }}
 

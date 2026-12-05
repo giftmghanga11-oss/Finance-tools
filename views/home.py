@@ -73,7 +73,7 @@ st.markdown(
     </style>
     <div class="home-header">
         <h1>Gift's Finance Tools</h1>
-        <p>{greeting}, Gift</p>
+        <p>{greeting}</p>
     </div>
     <div class="fade-line"></div>
     """,

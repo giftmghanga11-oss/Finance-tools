@@ -15,15 +15,15 @@ SIDE_PAD = "3rem"
 
 APPS = [
     {
-        "slug": "report builder",
-        "title": "Report Builder",
+        "slug": "report",
+        "title": "Report",
         "icon": ROOT / "reports_icon.png",
         "fallback": "📊",
         "page": "views/report.py",
     },
     {
-        "slug": "bank_reconciliation",
-        "title": "Bank Reconciliation",
+        "slug": "bank_recons",
+        "title": "Bank Recons",
         "icon": ROOT / "bank_icon.png",
         "fallback": "🏦",
         "page": "views/bank_recons.py",
@@ -514,12 +514,17 @@ KRA_ICON = ROOT / "kra_icon.png"
 DISCOUNT_ICON = ROOT / "discount_icon.png"
 
 
-TITLE_BG = "#CCFF00"   # electric lime behind the tool titles
-TITLE_FG = "#0d1b2a"   # dark navy text, readable on lime
+TITLE_RGB = "204,255,0"   # electric lime
+# faded behind the title text (left), concentrated towards the right edge
+TITLE_BG = (
+    f"linear-gradient(90deg, rgba({TITLE_RGB},0.08) 0%, "
+    f"rgba({TITLE_RGB},0.20) 50%, rgba({TITLE_RGB},1) 100%)"
+)
+TITLE_FG = "#f0f6fc"      # light text, readable on the faded left side
 
 
 def icon_title(icon_path: Path, alt: str, text: str) -> str:
-    """Tool card title on a flame-orange strip, with an icon before it (if the image exists)."""
+    """Tool card title on a lime gradient strip, with an icon before it (if the image exists)."""
     img = ""
     if icon_path.exists():
         src = img_to_data_uri(str(icon_path))

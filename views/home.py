@@ -15,8 +15,8 @@ SIDE_PAD = "3rem"
 
 APPS = [
     {
-        "slug": "report",
-        "title": "Report",
+        "slug": "report builder",
+        "title": "Report Builder",
         "icon": ROOT / "reports_icon.png",
         "fallback": "📊",
         "page": "views/report.py",

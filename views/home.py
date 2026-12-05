@@ -88,7 +88,7 @@ CONTACT_CHANNELS = [
         "handle": "SMS / Email Direct",
         "detail": "Send a direct message or email for inquiries",
         "cta_label": "Send Email",
-        "url": "https://mail.google.com/giftmghanga11@gmail.com",
+        "url": "mailto:giftmghanga11@gmail.com?subject=Inquiry%20from%20Gift's%20Finance%20Tools",
     },
     {
         "platform": "Streamlit",

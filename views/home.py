@@ -673,25 +673,46 @@ OTHER_APPS = [
 ]
 
 
-def other_app_card(app):
-    left, mid, right = st.columns([1, 2, 1])
-    with mid:
+def other_apps_html() -> str:
+    items = []
+    for app in OTHER_APPS:
         if app["icon"].exists():
             src = img_to_data_uri(str(app["icon"]))
             inner = f'<img src="{src}" alt="{app["title"]}" />'
         else:
-            inner = f'<div class="icon-fallback">{app["fallback"]}</div>'
-        st.markdown(
-            f'<a class="icon-link" href="{app["url"]}" target="_blank" rel="noopener noreferrer">{inner}</a>',
-            unsafe_allow_html=True,
+            inner = f'<span class="oa-fallback">{app["fallback"]}</span>'
+        items.append(
+            f'<a class="oa-link" href="{app["url"]}" target="_blank" '
+            f'rel="noopener noreferrer" title="{app["title"]}">{inner}</a>'
         )
+    return '<div class="oa-row">' + "".join(items) + "</div>"
 
+
+st.markdown(
+    """
+    <style>
+    /* Other apps: small badges in a row, a different look from the big My Apps icons */
+    .oa-row { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: -0.5rem; }
+    .oa-link {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 96px; height: 96px; border-radius: 24px;
+        border: 2px solid rgba(0, 214, 57, 0.65);
+        box-shadow: 0 0 0 5px rgba(0, 214, 57, 0.12);
+        background: #000; overflow: hidden; text-decoration: none !important;
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    .oa-link:hover {
+        transform: scale(1.08);
+        box-shadow: 0 0 0 5px rgba(0, 214, 57, 0.22), 0 0 22px rgba(0, 214, 57, 0.55);
+    }
+    .oa-link img { width: 100%; height: 100%; display: block; }
+    .oa-fallback { font-size: 2.6rem; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 other_apps_box = st.container(key="other_apps_box")
 with other_apps_box:
     st.markdown('<div class="section-heading">Gift\'s Other Apps</div>', unsafe_allow_html=True)
-    for i in range(0, len(OTHER_APPS), 2):
-        cols = st.columns(2, gap="large")
-        for col, app in zip(cols, OTHER_APPS[i : i + 2]):
-            with col:
-                other_app_card(app)
+    st.markdown(other_apps_html(), unsafe_allow_html=True)

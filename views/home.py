@@ -174,7 +174,8 @@ st.markdown(
        Targeted by container key, so only these two boxes are styled. */
     .st-key-apps_box,
     .st-key-contact_box,
-    .st-key-tools_box {{
+    .st-key-tools_box,
+    .st-key-other_apps_box {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
         border-radius: 22px;
@@ -656,3 +657,45 @@ def tools_section():
 
 
 tools_section()
+
+
+# ------------------------------------------------------------------
+# Gift's other apps (external links, open in a new tab)
+# ------------------------------------------------------------------
+OTHER_APPS = [
+    {
+        "title": "MyOdoo ERP",
+        "icon": ROOT / "erp_icon.png",   # optional: add this image to use it instead of the emoji
+        "fallback": "🧾",
+        "url": "https://gifts-erp-yccguqzfw3ns4qcdduufly.streamlit.app",
+    },
+    # To add another app later, copy the block above and change the values.
+]
+
+
+def other_app_card(app):
+    left, mid, right = st.columns([1, 2, 1])
+    with mid:
+        if app["icon"].exists():
+            src = img_to_data_uri(str(app["icon"]))
+            inner = f'<img src="{src}" alt="{app["title"]}" />'
+        else:
+            inner = f'<div class="icon-fallback">{app["fallback"]}</div>'
+        st.markdown(
+            f'<a class="icon-link" href="{app["url"]}" target="_blank" rel="noopener noreferrer">{inner}</a>',
+            unsafe_allow_html=True,
+        )
+    st.link_button(
+        app["title"], app["url"],
+        icon=":material/open_in_new:", use_container_width=True,
+    )
+
+
+other_apps_box = st.container(key="other_apps_box")
+with other_apps_box:
+    st.markdown('<div class="section-heading">Gift\'s Other Apps</div>', unsafe_allow_html=True)
+    for i in range(0, len(OTHER_APPS), 2):
+        cols = st.columns(2, gap="large")
+        for col, app in zip(cols, OTHER_APPS[i : i + 2]):
+            with col:
+                other_app_card(app)

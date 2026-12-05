@@ -514,7 +514,8 @@ KRA_ICON = ROOT / "kra_icon.png"
 DISCOUNT_ICON = ROOT / "discount_icon.png"
 
 
-TITLE_BG = "#CC5500"   # burnt orange behind the tool titles
+TITLE_BG = "#CCFF00"   # electric lime behind the tool titles
+TITLE_FG = "#0d1b2a"   # dark navy text, readable on lime
 
 
 def icon_title(icon_path: Path, alt: str, text: str) -> str:
@@ -525,7 +526,7 @@ def icon_title(icon_path: Path, alt: str, text: str) -> str:
         img = f'<img src="{src}" alt="{alt}" style="height:2rem;width:auto;border-radius:6px;" />'
     return (
         f'<div style="display:flex;align-items:center;gap:0.6rem;background:{TITLE_BG};'
-        'color:#ffffff;padding:0.5rem 0.75rem;border-radius:10px;margin-bottom:0.4rem;">'
+        f'color:{TITLE_FG};padding:0.5rem 0.75rem;border-radius:10px;margin-bottom:0.4rem;">'
         f'{img}<strong>{text}</strong></div>'
     )
 

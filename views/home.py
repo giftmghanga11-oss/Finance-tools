@@ -95,7 +95,7 @@ CONTACT_CHANNELS = [
         "badge": "ST",
         "accent": "#A855F7",
         "handle": "giftmghanga11-oss",
-        "detail": "Explore Python automation, reconciliations, and business solution",
+        "detail": "Explore Python automation to offer business solution",
         "cta_label": "Visit Streamlit",
         "url": "https://share.streamlit.io/user/giftmghanga11-oss",
     },

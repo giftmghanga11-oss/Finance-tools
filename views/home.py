@@ -685,10 +685,6 @@ def other_app_card(app):
             f'<a class="icon-link" href="{app["url"]}" target="_blank" rel="noopener noreferrer">{inner}</a>',
             unsafe_allow_html=True,
         )
-    st.link_button(
-        app["title"], app["url"],
-        icon=":material/open_in_new:", use_container_width=True,
-    )
 
 
 other_apps_box = st.container(key="other_apps_box")

@@ -176,19 +176,21 @@ st.markdown(
         padding: 1.5rem 2rem 2rem 2rem !important;
         margin-bottom: 1.75rem;
     }}
-    /* Wider Contact Me container extending closer to screen edges */
+    /* Full-width Contact Me container aligned with SIDE_PAD */
     [data-testid="stVerticalBlock"]:has(.contact-marker) {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
         border-radius: 22px;
-        margin-left: -1.75rem;
-        margin-right: -1.75rem;
-        width: calc(100% + 3.5rem) !important;
-        padding: 1.5rem 1.75rem 1.75rem 1.75rem !important;
+        margin-left: -{SIDE_PAD} !important;
+        margin-right: -{SIDE_PAD} !important;
+        width: calc(100% + ({SIDE_PAD} * 2)) !important;
+        padding: 1.5rem {SIDE_PAD} 1.75rem {SIDE_PAD} !important;
         margin-bottom: 1.75rem;
     }}
+    [data-testid="stVerticalBlock"]:has(.contact-marker) [data-testid="stCustomComponentV1"],
     [data-testid="stVerticalBlock"]:has(.contact-marker) iframe {{
         width: 100% !important;
+        max-width: 100% !important;
     }}
     .section-heading {{
         margin: 0 0 1.25rem 0;
@@ -271,7 +273,7 @@ with apps_box:
                 app_card(app)
 
 # ------------------------------------------------------------------
-# Contact Section: wide auto-transitioning channel showcase
+# Contact Section: full-width auto-transitioning channel showcase
 # ------------------------------------------------------------------
 contact_box = st.container()
 with contact_box:
@@ -294,14 +296,15 @@ with contact_box:
           border-radius: 18px;
           background: rgba(13, 27, 42, 0.72);
           border: 1px solid rgba(230, 237, 243, 0.12);
-          padding: 1.5rem 2rem;
+          padding: 1.5rem 2.25rem;
           overflow: hidden;
         }}
         .slide {{
+          width: 100%;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 1.5rem;
+          gap: 2rem;
           transition: opacity 0.45s ease, transform 0.45s ease;
         }}
         .slide.is-fading {{
@@ -309,15 +312,16 @@ with contact_box:
           transform: translateY(8px);
         }}
         .left-group {{
+          flex: 1 1 auto;
           display: flex;
           align-items: center;
-          gap: 1.25rem;
+          gap: 1.35rem;
           min-width: 0;
         }}
         .badge {{
           flex: 0 0 auto;
-          width: 64px;
-          height: 64px;
+          width: 68px;
+          height: 68px;
           border-radius: 16px;
           display: flex;
           align-items: center;
@@ -329,6 +333,7 @@ with contact_box:
           box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
         }}
         .meta {{
+          flex: 1 1 auto;
           min-width: 0;
         }}
         .platform {{
@@ -336,10 +341,10 @@ with contact_box:
           text-transform: uppercase;
           letter-spacing: 0.08em;
           color: #9fb0c3;
-          margin-bottom: 0.15rem;
+          margin-bottom: 0.2rem;
         }}
         .handle {{
-          font-size: 1.25rem;
+          font-size: 1.3rem;
           font-weight: 700;
           color: #f0f6fc;
           white-space: nowrap;
@@ -347,24 +352,25 @@ with contact_box:
           text-overflow: ellipsis;
         }}
         .detail {{
-          font-size: 0.95rem;
+          font-size: 0.98rem;
           color: #c5d1de;
-          margin-top: 0.2rem;
+          margin-top: 0.25rem;
         }}
         .right-group {{
           display: flex;
           align-items: center;
-          gap: 0.65rem;
+          gap: 0.75rem;
           flex: 0 0 auto;
         }}
         .cta-btn {{
           display: inline-block;
-          padding: 0.6rem 1.15rem;
+          padding: 0.65rem 1.3rem;
           border-radius: 10px;
           color: #ffffff !important;
           text-decoration: none;
           font-weight: 600;
-          font-size: 0.92rem;
+          font-size: 0.95rem;
+          white-space: nowrap;
           transition: filter 0.15s ease, transform 0.15s ease;
         }}
         .cta-btn:hover {{
@@ -376,148 +382,5 @@ with contact_box:
           color: #e6edf3;
           border: 1px solid rgba(230, 237, 243, 0.16);
           border-radius: 10px;
-          width: 38px;
-          height: 38px;
-          cursor: pointer;
-          font-size: 1rem;
-        }}
-        .nav-btn:hover {{
-          background: rgba(255, 255, 255, 0.14);
-        }}
-        .footer-bar {{
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          margin-top: 1.1rem;
-          padding-top: 0.75rem;
-          border-top: 1px solid rgba(230, 237, 243, 0.08);
-        }}
-        .dots {{
-          display: flex;
-          gap: 0.45rem;
-          align-items: center;
-        }}
-        .dot {{
-          width: 9px;
-          height: 9px;
-          border-radius: 999px;
-          border: none;
-          padding: 0;
-          cursor: pointer;
-          background: rgba(159, 176, 195, 0.35);
-          transition: width 0.25s ease, background 0.25s ease;
-        }}
-        .dot.active {{
-          width: 22px;
-          background: #38bdf8;
-        }}
-        .counter {{
-          font-size: 0.8rem;
-          color: #9fb0c3;
-        }}
-        @media (max-width: 720px) {{
-          .slide {{ flex-direction: column; align-items: flex-start; }}
-          .right-group {{ width: 100%; justify-content: flex-start; }}
-        }}
-      </style>
-    </head>
-    <body>
-      <div class="stage" id="contact-stage">
-        <div class="slide" id="contact-slide">
-          <div class="left-group">
-            <div class="badge" id="c-badge"></div>
-            <div class="meta">
-              <div class="platform" id="c-platform"></div>
-              <div class="handle" id="c-handle"></div>
-              <div class="detail" id="c-detail"></div>
-            </div>
-          </div>
-          <div class="right-group">
-            <button class="nav-btn" id="prev-btn" title="Previous">‹</button>
-            <button class="nav-btn" id="next-btn" title="Next">›</button>
-            <a class="cta-btn" id="c-cta" href="#" target="_top" rel="noopener noreferrer"></a>
-          </div>
-        </div>
-        <div class="footer-bar">
-          <div class="dots" id="c-dots"></div>
-          <div class="counter" id="c-counter"></div>
-        </div>
-      </div>
-
-      <script>
-        const channels = {channels_json};
-        const INTERVAL_MS = 4000;
-        let idx = 0;
-        let paused = false;
-        let timer = null;
-
-        const slideEl = document.getElementById("contact-slide");
-        const stageEl = document.getElementById("contact-stage");
-        const badgeEl = document.getElementById("c-badge");
-        const platformEl = document.getElementById("c-platform");
-        const handleEl = document.getElementById("c-handle");
-        const detailEl = document.getElementById("c-detail");
-        const ctaEl = document.getElementById("c-cta");
-        const dotsEl = document.getElementById("c-dots");
-        const counterEl = document.getElementById("c-counter");
-
-        function normalizeUrl(rawUrl) {{
-          if (!rawUrl) return "#";
-          if (/^(https?:\/\/|mailto:|tel:|sms:)/i.test(rawUrl)) {{
-            return rawUrl;
-          }}
-          if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rawUrl)) {{
-            return "mailto:" + rawUrl;
-          }}
-          return "https://" + rawUrl;
-        }}
-
-        function renderDots() {{
-          dotsEl.innerHTML = "";
-          channels.forEach((ch, i) => {{
-            const b = document.createElement("button");
-            b.className = "dot" + (i === idx ? " active" : "");
-            b.title = ch.platform;
-            b.onclick = () => goTo(i);
-            dotsEl.appendChild(b);
-          }});
-        }}
-
-        function applyContent(i) {{
-          const ch = channels[i];
-          badgeEl.textContent = ch.badge;
-          badgeEl.style.background = ch.accent;
-          platformEl.textContent = ch.platform;
-          handleEl.textContent = ch.handle;
-          detailEl.textContent = ch.detail;
-          ctaEl.textContent = ch.cta_label;
-          ctaEl.href = normalizeUrl(ch.url);
-          ctaEl.style.background = ch.accent;
-          counterEl.textContent = `${{i + 1}} / ${{channels.length}} · Auto-switching`;
-          renderDots();
-        }}
-
-        function goTo(nextIdx) {{
-          slideEl.classList.add("is-fading");
-          setTimeout(() => {{
-            idx = (nextIdx + channels.length) % channels.length;
-            applyContent(idx);
-            slideEl.classList.remove("is-fading");
-          }}, 220);
-        }}
-
-        document.getElementById("prev-btn").onclick = () => goTo(idx - 1);
-        document.getElementById("next-btn").onclick = () => goTo(idx + 1);
-
-        stageEl.addEventListener("mouseenter", () => {{ paused = true; }});
-        stageEl.addEventListener("mouseleave", () => {{ paused = false; }});
-
-        applyContent(0);
-        timer = setInterval(() => {{
-          if (!paused) goTo(idx + 1);
-        }}, INTERVAL_MS);
-      </script>
-    </body>
-    </html>
-    """
-    components.html(carousel_html, height=205)
+          width: 40px;
+          height: 40px

@@ -7,28 +7,69 @@ import streamlit as st
 
 from converter import build_workbook, load_branches, mapping_csv, output_name, process_zip
 
-# This file lives in views/, so go up one level to the finance tools folder
 ROOT_DIR = Path(__file__).resolve().parent.parent
 ICON_PATH = ROOT_DIR / "mpesa_icon.png"
 
-# branches.csv: look in views/ first, then the root folder
 BRANCHES_PATH = Path(__file__).parent / "branches.csv"
 if not BRANCHES_PATH.exists():
     BRANCHES_PATH = ROOT_DIR / "branches.csv"
 
-col_icon, col_title = st.columns([1, 12], vertical_alignment="center")
+# ---------- Styling ----------
+st.markdown(
+    """
+    <style>
+    .block-container { padding-top: 2.5rem; max-width: 1100px; }
+    h1 { font-size: 2rem !important; margin-bottom: 0 !important; padding: 0 !important; }
+    .subtitle { color: #9fb0c3; margin: 0 0 1.25rem 0; font-size: 0.95rem; }
+    .step { font-size: 0.75rem; font-weight: 700; letter-spacing: .08em;
+            text-transform: uppercase; color: #00c853; margin: 1.5rem 0 .25rem 0; }
+
+    /* Tomato red download buttons */
+    .st-key-dl_workbook button,
+    .st-key-dl_csv button {
+        background-color: #FF6347;
+        border: 1px solid #FF6347;
+        color: #ffffff;
+    }
+    .st-key-dl_workbook button:hover,
+    .st-key-dl_csv button:hover {
+        background-color: #E5533A;
+        border-color: #E5533A;
+        color: #ffffff;
+    }
+    .st-key-dl_workbook button p,
+    .st-key-dl_csv button p { color: #ffffff; font-weight: 600; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ---------- Header ----------
+col_icon, col_title = st.columns([1, 14], vertical_alignment="center", gap="small")
 with col_icon:
     if ICON_PATH.exists():
-        st.image(str(ICON_PATH), width=56)
+        st.image(str(ICON_PATH), width=44)
     else:
-        st.title("📒")
+        st.markdown("## 📒")
 with col_title:
-    st.title("M-Pesa statement consolidator")
+    st.title("M-Pesa Statement Consolidator")
+st.markdown(
+    '<p class="subtitle">Upload a zip of branch statements and get one workbook '
+    "with a sheet per branch.</p>",
+    unsafe_allow_html=True,
+)
 
-st.caption("Upload a zip of branch statements and get one workbook with a sheet per branch.")
-
-zf = st.file_uploader("Zipped folder of branch statements", type=["zip"])
+# ---------- Step 1: Upload ----------
+st.markdown('<div class="step">Step 1 · Upload</div>', unsafe_allow_html=True)
+with st.container(border=True):
+    zf = st.file_uploader(
+        "Zipped folder of branch statements",
+        type=["zip"],
+        help="Accepts .xlsx, .xlsm, .xls and .csv statements inside the zip. "
+             "Duplicate files are skipped automatically.",
+    )
 if not zf:
+    st.info("Drop your zip above to get started.", icon="📂")
     st.stop()
 
 data = zf.getvalue()
@@ -40,11 +81,12 @@ except Exception as e:
     st.error(f"Couldn't read branches.csv ({BRANCHES_PATH}): {e}")
     st.stop()
 
-try:
-    res = process_zip(data, mapping)
-except Exception as e:
-    st.error(f"Couldn't read that zip: {e}")
-    st.stop()
+with st.spinner("Reading statements..."):
+    try:
+        res = process_zip(data, mapping)
+    except Exception as e:
+        st.error(f"Couldn't read that zip: {e}")
+        st.stop()
 
 sts = res["statements"]
 if not sts:
@@ -56,52 +98,99 @@ if not sts:
     st.stop()
 
 new = [s for s in sts if s.is_new]
-c = st.columns(4)
-c[0].metric("Branches", len(sts))
-c[1].metric("Duplicates skipped", len(res["skipped"]))
-c[2].metric("New branches", len(new))
-c[3].metric("Files rejected", len(res["rejected"]))
+mismatch = [s for s in sts if s.check == "Totals don't match"]
+main_period = Counter(s.period for s in sts).most_common(1)[0][0]
+odd = [s for s in sts if s.period != main_period]
 
-main_col = Counter(s.period for s in sts).most_common(1)[0][0]
-odd = [s for s in sts if s.period != main_col]
+# ---------- Step 2: Review ----------
+st.markdown('<div class="step">Step 2 · Review</div>', unsafe_allow_html=True)
+
+m = st.columns(4)
+m[0].metric("Branches", len(sts), border=True)
+m[1].metric("Duplicates skipped", len(res["skipped"]), border=True)
+m[2].metric("New branches", len(new), border=True)
+m[3].metric("Files rejected", len(res["rejected"]), border=True)
+
+st.caption(f"Statement date: **{main_period[0][:10]}**  ·  File: {zf.name}")
+
+if not odd and not mismatch and not res["rejected"]:
+    st.success("All statements are for the same day and every totals check passed.", icon="✅")
 if odd:
-    st.warning(f"Most statements are for {main_col[0][:10]}, but these are for a different day: "
-               + ", ".join(f"{s.sheet_name} ({s.period[0][:10]})" for s in odd))
+    st.warning(
+        "Different day: "
+        + ", ".join(f"**{s.sheet_name}** ({s.period[0][:10]})" for s in odd),
+        icon="📅",
+    )
+if mismatch:
+    st.warning(
+        "Totals don't match: " + ", ".join(f"**{s.sheet_name}**" for s in mismatch),
+        icon="⚠️",
+    )
 
 if new:
-    st.subheader("New branches")
-    st.caption("These short codes aren't in branches.csv. Confirm or edit the sheet names.")
-    ed = st.data_editor(
-        pd.DataFrame({"Short code": [s.short_code for s in new],
-                      "Account holder": [s.holder for s in new],
-                      "Sheet name": [s.sheet_name for s in new]}),
-        disabled=["Short code", "Account holder"], hide_index=True,
-        width="stretch", key=f"new_{zid}")
-    for s, n in zip(new, ed["Sheet name"]):
-        s.sheet_name = str(n).strip() or s.sheet_name
+    with st.container(border=True):
+        st.markdown("**New branches**")
+        st.caption("These short codes aren't in branches.csv. Confirm or edit the sheet names.")
+        ed = st.data_editor(
+            pd.DataFrame({"Short code": [s.short_code for s in new],
+                          "Account holder": [s.holder for s in new],
+                          "Sheet name": [s.sheet_name for s in new]}),
+            disabled=["Short code", "Account holder"], hide_index=True,
+            width="stretch", key=f"new_{zid}")
+        for s, n in zip(new, ed["Sheet name"]):
+            s.sheet_name = str(n).strip() or s.sheet_name
 
-st.subheader("Branches in the workbook")
-st.dataframe(pd.DataFrame({
-    "Sheet": [s.sheet_name for s in sts], "Short code": [s.short_code for s in sts],
-    "Transactions": [s.n_txn for s in sts], "Totals check": [s.check for s in sts],
-    "File": [s.file for s in sts]}), hide_index=True, width="stretch")
+n_skip, n_rej, n_ign = len(res["skipped"]), len(res["rejected"]), len(res["ignored"])
+tab_branches, tab_issues = st.tabs(
+    ["Branches in the workbook", f"Skipped & rejected ({n_skip + n_rej + n_ign})"]
+)
 
-for title, items, two_col in [("Duplicates skipped", res["skipped"], True),
-                              ("Rejected files", res["rejected"], True),
-                              ("Ignored (not a statement file type)", res["ignored"], False)]:
-    if items:
-        with st.expander(f"{title} ({len(items)})"):
+with tab_branches:
+    table = pd.DataFrame({
+        "Sheet": [s.sheet_name for s in sts],
+        "Short code": [s.short_code for s in sts],
+        "Transactions": [s.n_txn for s in sts],
+        "Totals check": ["✅ OK" if s.check == "OK" else f"⚠️ {s.check}" for s in sts],
+        "File": [Path(s.file).name for s in sts],
+    })
+    st.dataframe(
+        table, hide_index=True, width="stretch", height=380,
+        column_config={
+            "Transactions": st.column_config.NumberColumn(format="%d"),
+            "Totals check": st.column_config.TextColumn(width="medium"),
+        },
+    )
+
+with tab_issues:
+    if not (n_skip or n_rej or n_ign):
+        st.write("Nothing was skipped, rejected or ignored.")
+    for title, items, two_col in [("Duplicates skipped", res["skipped"], True),
+                                  ("Rejected files", res["rejected"], True),
+                                  ("Ignored (not a statement file type)", res["ignored"], False)]:
+        if items:
+            st.markdown(f"**{title}** ({len(items)})")
             if two_col:
                 st.dataframe(pd.DataFrame(items, columns=["File", "Reason"]),
                              hide_index=True, width="stretch")
             else:
                 st.write("\n".join(f"- {i}" for i in items))
 
-blank = st.checkbox("Keep an empty 'Sheet1' at the front (as in your current file)", value=True)
-st.download_button("⬇️ Download consolidated workbook", build_workbook(sts, blank),
-                   file_name=output_name(sts), type="primary",
-                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-if new:
-    st.download_button("⬇️ Download updated branches.csv", mapping_csv(sts, mapping),
-                       file_name="branches.csv", mime="text/csv")
-    st.caption("Replace branches.csv in your GitHub repo with this file so the new names are remembered.")
+# ---------- Step 3: Download ----------
+st.markdown('<div class="step">Step 3 · Download</div>', unsafe_allow_html=True)
+with st.container(border=True):
+    blank = st.checkbox("Keep an empty 'Sheet1' at the front (as in your current file)", value=True)
+    d = st.columns(2)
+    with d[0]:
+        st.download_button(
+            "⬇️ Download consolidated workbook", build_workbook(sts, blank),
+            file_name=output_name(sts), type="primary", width="stretch",
+            key="dl_workbook",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if new:
+        with d[1]:
+            st.download_button(
+                "⬇️ Download updated branches.csv", mapping_csv(sts, mapping),
+                file_name="branches.csv", mime="text/csv", width="stretch",
+                key="dl_csv")
+        st.caption("Replace branches.csv in your GitHub repo with this file "
+                   "so the new names are remembered.")

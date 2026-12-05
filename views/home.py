@@ -109,11 +109,12 @@ st.markdown(
         color: #9fb0c3;
         font-size: 0.9rem;
     }}
-    .my-apps-group {{
+    /* Wrap the entire My Apps block (heading + all rows of icons) in one faint shape */
+    [data-testid="stVerticalBlock"]:has(.my-apps-marker) {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
         border-radius: 22px;
-        padding: 1.5rem 2rem 2rem 2rem;
+        padding: 1.5rem 2rem 2rem 2rem !important;
     }}
     .my-apps-title {{
         margin: 0 0 1.25rem 0;
@@ -165,31 +166,32 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# My Apps: all icons inside a single rounded faint group container
+# My Apps: single faint rounded block from "My Apps" down past the last icon
 # ------------------------------------------------------------------
-st.markdown('<div class="my-apps-group"><div class="my-apps-title">My Apps</div>', unsafe_allow_html=True)
+apps_box = st.container()
+with apps_box:
+    st.markdown(
+        '<div class="my-apps-marker"></div><div class="my-apps-title">My Apps</div>',
+        unsafe_allow_html=True,
+    )
 
+    def app_card(app):
+        left, mid, right = st.columns([1, 2, 1])
+        with mid:
+            if app["icon"] is not None and app["icon"].exists():
+                src = img_to_data_uri(str(app["icon"]))
+                inner = f'<img src="{src}" alt="{app["title"]}" />'
+            else:
+                inner = f'<div class="icon-fallback">{app["fallback"]}</div>'
 
-def app_card(app):
-    left, mid, right = st.columns([1, 2, 1])
-    with mid:
-        if app["icon"] is not None and app["icon"].exists():
-            src = img_to_data_uri(str(app["icon"]))
-            inner = f'<img src="{src}" alt="{app["title"]}" />'
-        else:
-            inner = f'<div class="icon-fallback">{app["fallback"]}</div>'
+            st.markdown(
+                f'<a class="icon-link" href="?app={app["slug"]}" target="_self">{inner}</a>',
+                unsafe_allow_html=True,
+            )
+        st.page_link(app["page"], label=app["title"], use_container_width=True)
 
-        st.markdown(
-            f'<a class="icon-link" href="?app={app["slug"]}" target="_self">{inner}</a>',
-            unsafe_allow_html=True,
-        )
-    st.page_link(app["page"], label=app["title"], use_container_width=True)
-
-
-for i in range(0, len(APPS), 2):
-    cols = st.columns(2, gap="large")
-    for col, app in zip(cols, APPS[i : i + 2]):
-        with col:
-            app_card(app)
-
-st.markdown("</div>", unsafe_allow_html=True)
+    for i in range(0, len(APPS), 2):
+        cols = st.columns(2, gap="large")
+        for col, app in zip(cols, APPS[i : i + 2]):
+            with col:
+                app_card(app)

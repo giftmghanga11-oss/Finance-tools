@@ -52,7 +52,7 @@ CONTACT_CHANNELS = [
         "handle": "Gift Oben",
         "detail": "Connect on Facebook for updates and messages",
         "cta_label": "Open Facebook",
-        "url": "https://www.facebook.com/",
+        "url": "https://www.facebook.com/",  # TODO: replace with your profile link
     },
     {
         "platform": "LinkedIn",
@@ -122,11 +122,11 @@ def img_to_data_uri(path_str: str) -> str:
 # ------------------------------------------------------------------
 hour = datetime.now(ZoneInfo("Africa/Nairobi")).hour
 if hour < 12:
-    greeting = "Good morning,"
+    greeting = "Good morning"
 elif hour < 17:
-    greeting = "Good afternoon,"
+    greeting = "Good afternoon"
 else:
-    greeting = "Good evening,"
+    greeting = "Good evening"
 
 # ------------------------------------------------------------------
 # Styles (this page only)
@@ -168,13 +168,15 @@ st.markdown(
         color: #9fb0c3;
         font-size: 0.9rem;
     }}
-    /* Wrap My Apps and Contact sections in matching single rounded faint blocks */
-    [data-testid="stVerticalBlock"]:has(.my-apps-marker),
-    [data-testid="stVerticalBlock"]:has(.contact-marker) {{
+
+    /* My Apps and Contact sections: matching faint rounded blocks.
+       Targeted by container key, so only these two boxes are styled. */
+    .st-key-apps_box,
+    .st-key-contact_box {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
         border-radius: 22px;
-        padding: 1.5rem 2rem 2rem 2rem !important;
+        padding: 1.5rem 2rem 2rem 2rem;
         margin-bottom: 1.75rem;
     }}
     .section-heading {{
@@ -227,14 +229,11 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# My Apps: single faint rounded block from "My Apps" down past the last icon
+# My Apps
 # ------------------------------------------------------------------
-apps_box = st.container()
+apps_box = st.container(key="apps_box")
 with apps_box:
-    st.markdown(
-        '<div class="my-apps-marker"></div><div class="section-heading">My Apps</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="section-heading">My Apps</div>', unsafe_allow_html=True)
 
     def app_card(app):
         left, mid, right = st.columns([1, 2, 1])
@@ -260,12 +259,9 @@ with apps_box:
 # ------------------------------------------------------------------
 # Contact Section: auto-transitioning channel showcase
 # ------------------------------------------------------------------
-contact_box = st.container()
+contact_box = st.container(key="contact_box")
 with contact_box:
-    st.markdown(
-        '<div class="contact-marker"></div><div class="section-heading">Contact Me</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="section-heading">Contact Me</div>', unsafe_allow_html=True)
 
     channels_json = json.dumps(CONTACT_CHANNELS)
     carousel_html = f"""
@@ -404,6 +400,7 @@ with contact_box:
         @media (max-width: 720px) {{
           .slide {{ flex-direction: column; align-items: flex-start; }}
           .right-group {{ width: 100%; justify-content: flex-start; }}
+          .handle {{ white-space: normal; word-break: break-all; }}
         }}
       </style>
     </head>
@@ -449,10 +446,10 @@ with contact_box:
 
         function normalizeUrl(rawUrl) {{
           if (!rawUrl) return "#";
-          if (/^(https?:\/\/|mailto:|tel:|sms:)/i.test(rawUrl)) {{
+          if (/^(https?:\\/\\/|mailto:|tel:|sms:)/i.test(rawUrl)) {{
             return rawUrl;
           }}
-          if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rawUrl)) {{
+          if (/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(rawUrl)) {{
             return "mailto:" + rawUrl;
           }}
           return "https://" + rawUrl;
@@ -506,4 +503,4 @@ with contact_box:
     </body>
     </html>
     """
-    components.html(carousel_html, height=195)
+    components.html(carousel_html, height=240)

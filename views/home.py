@@ -1,5 +1,5 @@
-import os
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import streamlit as st
@@ -7,22 +7,26 @@ import streamlit as st
 # ------------------------------------------------------------------
 # Settings
 # ------------------------------------------------------------------
-ICONS_DIR = "assets"        # CHANGE: folder that holds your app icon images
-HEADER_BG = "#0d1b2a"       # plain colour of the title section (matches config.toml backgroundColor)
-SIDE_PAD = "3rem"           # left/right padding of the page
+ROOT = Path(__file__).parent.parent   # project root (where app.py and the icons live)
+HEADER_BG = "#0d1b2a"                 # plain colour of the title section (same navy as the app)
+SIDE_PAD = "3rem"                     # left/right padding of the page
 
 APPS = [
     {"title": "Report",
-     "icon": f"{ICONS_DIR}/report.png",
+     "icon": ROOT / "reports_icon.png",
+     "fallback": "📊",
      "page": "views/report.py"},
     {"title": "Bank Recons",
-     "icon": f"{ICONS_DIR}/bank_recons.png",
+     "icon": ROOT / "bank_icon.png",
+     "fallback": "🏦",
      "page": "views/bank_recons.py"},
     {"title": "M-Pesa Statement Consolidator",
-     "icon": f"{ICONS_DIR}/mpesa.png",
+     "icon": ROOT / "mpesa_icon.png",
+     "fallback": "📱",
      "page": "views/mpesa_statement_consolidator.py"},
     {"title": "M-Pesa C2B Form Filler",
-     "icon": f"{ICONS_DIR}/c2b.png",
+     "icon": None,                    # no image yet: shows the emoji instead
+     "fallback": "📝",
      "page": "views/c2b_form_filler.py"},
 ]
 
@@ -86,11 +90,11 @@ def app_card(app):
     with st.container(border=True):
         left, mid, right = st.columns([1, 2, 1])
         with mid:
-            if os.path.exists(app["icon"]):
-                st.image(app["icon"], use_container_width=True)
+            if app["icon"] is not None and app["icon"].exists():
+                st.image(str(app["icon"]), use_container_width=True)
             else:
                 st.markdown(
-                    f"<div style='text-align:center;font-size:3rem'>{app['title'][0]}</div>",
+                    f"<div style='text-align:center;font-size:3.5rem;line-height:1.2'>{app['fallback']}</div>",
                     unsafe_allow_html=True,
                 )
         st.page_link(app["page"], label=app["title"], use_container_width=True)

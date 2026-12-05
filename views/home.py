@@ -514,7 +514,7 @@ KRA_ICON = ROOT / "kra_icon.png"
 DISCOUNT_ICON = ROOT / "discount_icon.png"
 
 
-TITLE_BG = "#E25822"   # flame orange behind the tool titles
+TITLE_BG = "#CC5500"   # burnt orange behind the tool titles
 
 
 def icon_title(icon_path: Path, alt: str, text: str) -> str:

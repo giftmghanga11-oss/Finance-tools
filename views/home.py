@@ -45,7 +45,7 @@ APPS = [
 
 SLUG_TO_PAGE = {app["slug"]: app["page"] for app in APPS}
 
-# Handle direct icon/card clicks passed via query parameter
+# Handle direct icon clicks passed via query parameter
 selected_slug = st.query_params.get("app")
 if selected_slug in SLUG_TO_PAGE:
     st.query_params.clear()
@@ -114,18 +114,22 @@ st.markdown(
         display: block;
         width: 100%;
         text-decoration: none !important;
-        border-radius: 16px;
-        overflow: hidden;
-        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        border: none !important;
+        outline: none !important;
+        background: transparent !important;
+        box-shadow: none !important;
+        transition: transform 0.15s ease;
     }}
     .icon-link:hover {{
         transform: translateY(-3px);
-        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
     }}
     .icon-link img {{
         display: block;
         width: 100%;
         height: auto;
+        border: none !important;
+        outline: none !important;
+        box-shadow: none !important;
         border-radius: 16px;
     }}
     .icon-fallback {{
@@ -134,8 +138,6 @@ st.markdown(
         justify-content: center;
         height: 140px;
         font-size: 3.5rem;
-        background: rgba(255, 255, 255, 0.04);
-        border-radius: 16px;
     }}
     [data-testid="stPageLink"] a {{
         justify-content: center;
@@ -152,13 +154,13 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# My Apps: 2 x 2 grid, clickable icon + app name link
+# My Apps: 2 x 2 grid, borderless icon + app name link
 # ------------------------------------------------------------------
 st.subheader("My Apps")
 
 
 def app_card(app):
-    with st.container(border=True):
+    with st.container():
         left, mid, right = st.columns([1, 2, 1])
         with mid:
             if app["icon"] is not None and app["icon"].exists():

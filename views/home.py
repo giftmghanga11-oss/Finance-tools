@@ -176,21 +176,19 @@ st.markdown(
         padding: 1.5rem 2rem 2rem 2rem !important;
         margin-bottom: 1.75rem;
     }}
-    /* Full-width Contact Me container aligned with SIDE_PAD */
+    /* Wider Contact Me container extending closer to screen edges */
     [data-testid="stVerticalBlock"]:has(.contact-marker) {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
         border-radius: 22px;
-        margin-left: -{SIDE_PAD} !important;
-        margin-right: -{SIDE_PAD} !important;
-        width: calc(100% + ({SIDE_PAD} * 2)) !important;
-        padding: 1.5rem {SIDE_PAD} 1.75rem {SIDE_PAD} !important;
+        margin-left: -1.75rem;
+        margin-right: -1.75rem;
+        width: calc(100% + 3.5rem) !important;
+        padding: 1.5rem 1.75rem 1.75rem 1.75rem !important;
         margin-bottom: 1.75rem;
     }}
-    [data-testid="stVerticalBlock"]:has(.contact-marker) [data-testid="stCustomComponentV1"],
     [data-testid="stVerticalBlock"]:has(.contact-marker) iframe {{
         width: 100% !important;
-        max-width: 100% !important;
     }}
     .section-heading {{
         margin: 0 0 1.25rem 0;
@@ -273,7 +271,7 @@ with apps_box:
                 app_card(app)
 
 # ------------------------------------------------------------------
-# Contact Section: full-width auto-transitioning channel showcase
+# Contact Section: wide auto-transitioning channel showcase
 # ------------------------------------------------------------------
 contact_box = st.container()
 with contact_box:
@@ -296,15 +294,14 @@ with contact_box:
           border-radius: 18px;
           background: rgba(13, 27, 42, 0.72);
           border: 1px solid rgba(230, 237, 243, 0.12);
-          padding: 1.5rem 2.25rem;
+          padding: 1.5rem 2rem;
           overflow: hidden;
         }}
         .slide {{
-          width: 100%;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 2rem;
+          gap: 1.5rem;
           transition: opacity 0.45s ease, transform 0.45s ease;
         }}
         .slide.is-fading {{
@@ -312,16 +309,15 @@ with contact_box:
           transform: translateY(8px);
         }}
         .left-group {{
-          flex: 1 1 auto;
           display: flex;
           align-items: center;
-          gap: 1.35rem;
+          gap: 1.25rem;
           min-width: 0;
         }}
         .badge {{
           flex: 0 0 auto;
-          width: 68px;
-          height: 68px;
+          width: 64px;
+          height: 64px;
           border-radius: 16px;
           display: flex;
           align-items: center;
@@ -333,7 +329,6 @@ with contact_box:
           box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
         }}
         .meta {{
-          flex: 1 1 auto;
           min-width: 0;
         }}
         .platform {{
@@ -341,10 +336,10 @@ with contact_box:
           text-transform: uppercase;
           letter-spacing: 0.08em;
           color: #9fb0c3;
-          margin-bottom: 0.2rem;
+          margin-bottom: 0.15rem;
         }}
         .handle {{
-          font-size: 1.3rem;
+          font-size: 1.25rem;
           font-weight: 700;
           color: #f0f6fc;
           white-space: nowrap;
@@ -352,25 +347,24 @@ with contact_box:
           text-overflow: ellipsis;
         }}
         .detail {{
-          font-size: 0.98rem;
+          font-size: 0.95rem;
           color: #c5d1de;
-          margin-top: 0.25rem;
+          margin-top: 0.2rem;
         }}
         .right-group {{
           display: flex;
           align-items: center;
-          gap: 0.75rem;
+          gap: 0.65rem;
           flex: 0 0 auto;
         }}
         .cta-btn {{
           display: inline-block;
-          padding: 0.65rem 1.3rem;
+          padding: 0.6rem 1.15rem;
           border-radius: 10px;
           color: #ffffff !important;
           text-decoration: none;
           font-weight: 600;
-          font-size: 0.95rem;
-          white-space: nowrap;
+          font-size: 0.92rem;
           transition: filter 0.15s ease, transform 0.15s ease;
         }}
         .cta-btn:hover {{
@@ -382,21 +376,20 @@ with contact_box:
           color: #e6edf3;
           border: 1px solid rgba(230, 237, 243, 0.16);
           border-radius: 10px;
-          width: 40px;
-          height: 40px;
+          width: 38px;
+          height: 38px;
           cursor: pointer;
-          font-size: 1.05rem;
+          font-size: 1rem;
         }}
         .nav-btn:hover {{
           background: rgba(255, 255, 255, 0.14);
         }}
         .footer-bar {{
-          width: 100%;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          margin-top: 1.15rem;
-          padding-top: 0.8rem;
+          margin-top: 1.1rem;
+          padding-top: 0.75rem;
           border-top: 1px solid rgba(230, 237, 243, 0.08);
         }}
         .dots {{
@@ -419,12 +412,11 @@ with contact_box:
           background: #38bdf8;
         }}
         .counter {{
-          font-size: 0.82rem;
+          font-size: 0.8rem;
           color: #9fb0c3;
         }}
         @media (max-width: 720px) {{
-          .stage {{ padding: 1.25rem 1.25rem; }}
-          .slide {{ flex-direction: column; align-items: flex-start; gap: 1rem; }}
+          .slide {{ flex-direction: column; align-items: flex-start; }}
           .right-group {{ width: 100%; justify-content: flex-start; }}
         }}
       </style>
@@ -528,4 +520,4 @@ with contact_box:
     </body>
     </html>
     """
-    components.html(carousel_html, height=215)
+    components.html(carousel_html, height=205)

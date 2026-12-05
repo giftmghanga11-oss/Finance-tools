@@ -40,6 +40,7 @@ nav = st.navigation([home, report, mpesa, bank, c2b], position="hidden")
 
 # On every page except Home, show a way back
 if nav.title != "Home":
-    st.page_link(home, label="Back to Home", icon=":material/arrow_back:")
+    if st.button("Back to apps", icon=":material/arrow_back:", key="back_home"):
+        st.switch_page(home)
 
 nav.run()

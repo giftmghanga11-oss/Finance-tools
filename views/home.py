@@ -510,6 +510,21 @@ with contact_box:
 # ------------------------------------------------------------------
 # Tools: two calculators and two KRA iTax checker links
 # ------------------------------------------------------------------
+KRA_ICON = ROOT / "kra_icon.png"
+
+
+def kra_title(text: str) -> str:
+    """Card title with the KRA logo before it (plain title if the image is missing)."""
+    if KRA_ICON.exists():
+        src = img_to_data_uri(str(KRA_ICON))
+        return (
+            '<div style="display:flex;align-items:center;gap:0.6rem;">'
+            f'<img src="{src}" alt="KRA" style="height:2rem;width:auto;border-radius:6px;" />'
+            f'<strong>{text}</strong></div>'
+        )
+    return f"**{text}**"
+
+
 PIN_CHECKER_URL = "https://itax.kra.go.ke/KRA-Portal/pinChecker.htm?actionCode=loadPage&viewType=static"
 INVOICE_CHECKER_URL = "https://itax.kra.go.ke/KRA-Portal/invoiceNumberChecker.htm?actionCode=loadPageInvoiceNumber"
 
@@ -543,7 +558,7 @@ def tools_section():
         # ---------- 1. Withholding VAT calculator ----------
         with left:
             with st.container(border=True):
-                st.markdown("**Withholding VAT calculator**")
+                st.markdown(kra_title("Withholding VAT calculator"), unsafe_allow_html=True)
                 total = st.number_input(
                     "Total invoice amount (KES)", min_value=0.0, value=0.0,
                     step=1000.0, format="%.2f", key="wh_total",
@@ -609,7 +624,7 @@ def tools_section():
         c1, c2 = st.columns(2, gap="large")
         with c1:
             with st.container(border=True):
-                st.markdown("**KRA PIN checker**")
+                st.markdown(kra_title("KRA PIN checker"), unsafe_allow_html=True)
                 st.caption("Check a customer's or supplier's PIN on the KRA iTax portal.")
                 st.link_button(
                     "Open PIN checker", PIN_CHECKER_URL,
@@ -617,7 +632,7 @@ def tools_section():
                 )
         with c2:
             with st.container(border=True):
-                st.markdown("**KRA invoice number checker**")
+                st.markdown(kra_title("KRA invoice number checker"), unsafe_allow_html=True)
                 st.caption("Verify an invoice number on the KRA iTax portal.")
                 st.link_button(
                     "Open invoice number checker", INVOICE_CHECKER_URL,

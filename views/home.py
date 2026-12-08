@@ -85,7 +85,7 @@ CONTACT_CHANNELS = [
         "platform": "Direct Messaging",
         "badge": "MSG",
         "accent": "#38BDF8",
-        "handle": "Giftmghanga11@gmail.com",
+        "handle": "giftmghanga11@gmail.com",
         "detail": "Send a direct message or email for inquiries",
         "cta_label": "Send Email",
         # mailto: links are blocked inside Streamlit's sandboxed iframe, so open Gmail's compose window instead
@@ -170,10 +170,9 @@ st.markdown(
         font-size: 0.9rem;
     }}
 
-    /* My Apps and Contact sections: matching faint rounded blocks.
-       Targeted by container key, so only these two boxes are styled. */
+    /* Grouped sections: matching faint rounded blocks.
+       Targeted by container key, so only these boxes are styled. */
     .st-key-apps_box,
-    .st-key-contact_box,
     .st-key-tools_box,
     .st-key-other_apps_box {{
         background: rgba(255, 255, 255, 0.035);
@@ -181,6 +180,22 @@ st.markdown(
         border-radius: 22px;
         padding: 1.5rem 2rem 2rem 2rem;
         margin-bottom: 1.75rem;
+    }}
+    /* Full-width Contact Me block extending closer to the screen edges */
+    .st-key-contact_box {{
+        background: rgba(255, 255, 255, 0.035);
+        border: 1px solid rgba(230, 237, 243, 0.08);
+        border-radius: 22px;
+        margin-left: -{SIDE_PAD};
+        margin-right: -{SIDE_PAD};
+        width: calc(100% + ({SIDE_PAD} * 2));
+        padding: 1.5rem {SIDE_PAD} 1.75rem {SIDE_PAD};
+        margin-bottom: 1.75rem;
+    }}
+    .st-key-contact_box [data-testid="stCustomComponentV1"],
+    .st-key-contact_box iframe {{
+        width: 100% !important;
+        max-width: 100% !important;
     }}
     .section-heading {{
         margin: 0 0 1.25rem 0;
@@ -232,7 +247,7 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# My Apps
+# My Apps: single faint rounded block from "My Apps" down past the last icon
 # ------------------------------------------------------------------
 apps_box = st.container(key="apps_box")
 with apps_box:
@@ -273,20 +288,22 @@ with contact_box:
     <head>
       <style>
         * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
-        body {{ margin: 0; background: transparent; color: #f0f6fc; }}
+        html, body {{ width: 100%; margin: 0; background: transparent; color: #f0f6fc; }}
         .stage {{
+          width: 100%;
           position: relative;
           border-radius: 18px;
           background: rgba(13, 27, 42, 0.72);
           border: 1px solid rgba(230, 237, 243, 0.12);
-          padding: 1.35rem 1.5rem;
+          padding: 1.5rem 2.25rem;
           overflow: hidden;
         }}
         .slide {{
+          width: 100%;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 1.25rem;
+          gap: 2rem;
           transition: opacity 0.45s ease, transform 0.45s ease;
         }}
         .slide.is-fading {{
@@ -294,26 +311,28 @@ with contact_box:
           transform: translateY(8px);
         }}
         .left-group {{
+          flex: 1 1 auto;
           display: flex;
           align-items: center;
-          gap: 1.15rem;
+          gap: 1.35rem;
           min-width: 0;
         }}
         .badge {{
           flex: 0 0 auto;
-          width: 60px;
-          height: 60px;
+          width: 68px;
+          height: 68px;
           border-radius: 16px;
           display: flex;
           align-items: center;
           justify-content: center;
           font-weight: 700;
-          font-size: 1rem;
+          font-size: 1.05rem;
           letter-spacing: 0.04em;
           color: #ffffff;
           box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
         }}
         .meta {{
+          flex: 1 1 auto;
           min-width: 0;
         }}
         .platform {{
@@ -321,10 +340,10 @@ with contact_box:
           text-transform: uppercase;
           letter-spacing: 0.08em;
           color: #9fb0c3;
-          margin-bottom: 0.15rem;
+          margin-bottom: 0.2rem;
         }}
         .handle {{
-          font-size: 1.2rem;
+          font-size: 1.3rem;
           font-weight: 700;
           color: #f0f6fc;
           white-space: nowrap;
@@ -332,24 +351,25 @@ with contact_box:
           text-overflow: ellipsis;
         }}
         .detail {{
-          font-size: 0.92rem;
+          font-size: 0.98rem;
           color: #c5d1de;
-          margin-top: 0.2rem;
+          margin-top: 0.25rem;
         }}
         .right-group {{
           display: flex;
           align-items: center;
-          gap: 0.65rem;
+          gap: 0.75rem;
           flex: 0 0 auto;
         }}
         .cta-btn {{
           display: inline-block;
-          padding: 0.55rem 1rem;
+          padding: 0.65rem 1.3rem;
           border-radius: 10px;
           color: #ffffff !important;
           text-decoration: none;
           font-weight: 600;
-          font-size: 0.9rem;
+          font-size: 0.95rem;
+          white-space: nowrap;
           transition: filter 0.15s ease, transform 0.15s ease;
         }}
         .cta-btn:hover {{
@@ -361,20 +381,21 @@ with contact_box:
           color: #e6edf3;
           border: 1px solid rgba(230, 237, 243, 0.16);
           border-radius: 10px;
-          width: 36px;
-          height: 36px;
+          width: 40px;
+          height: 40px;
           cursor: pointer;
-          font-size: 1rem;
+          font-size: 1.05rem;
         }}
         .nav-btn:hover {{
           background: rgba(255, 255, 255, 0.14);
         }}
         .footer-bar {{
+          width: 100%;
           display: flex;
           align-items: center;
           justify-content: space-between;
-          margin-top: 1rem;
-          padding-top: 0.75rem;
+          margin-top: 1.15rem;
+          padding-top: 0.8rem;
           border-top: 1px solid rgba(230, 237, 243, 0.08);
         }}
         .dots {{
@@ -397,11 +418,12 @@ with contact_box:
           background: #38bdf8;
         }}
         .counter {{
-          font-size: 0.8rem;
+          font-size: 0.82rem;
           color: #9fb0c3;
         }}
         @media (max-width: 720px) {{
-          .slide {{ flex-direction: column; align-items: flex-start; }}
+          .stage {{ padding: 1.25rem 1.25rem; }}
+          .slide {{ flex-direction: column; align-items: flex-start; gap: 1rem; }}
           .right-group {{ width: 100%; justify-content: flex-start; }}
           .handle {{ white-space: normal; word-break: break-all; }}
         }}
@@ -514,9 +536,7 @@ with contact_box:
 KRA_ICON = ROOT / "kra_icon.png"
 DISCOUNT_ICON = ROOT / "discount_icon.png"
 
-
 TITLE_RGB = "204,255,0"   # electric lime
-# faded behind the title text (left), concentrated towards the right edge
 TITLE_BG = (
     f"linear-gradient(90deg, rgba({TITLE_RGB},0.08) 0%, "
     f"rgba({TITLE_RGB},0.20) 50%, rgba({TITLE_RGB},1) 100%)"
@@ -598,42 +618,102 @@ def tools_section():
         # ---------- 2. Discount and VAT calculator ----------
         with right:
             with st.container(border=True):
-                st.markdown(icon_title(DISCOUNT_ICON, "Discount", "Discount and VAT calculator"), unsafe_allow_html=True)
+                st.markdown(
+                    icon_title(DISCOUNT_ICON, "Discount", "Discount and VAT calculator"),
+                    unsafe_allow_html=True,
+                )
                 mode = st.radio(
                     "Direction",
-                    ["Down: from invoice total", "Up: from amount less tax"],
-                    horizontal=True, label_visibility="collapsed", key="disc_mode",
+                    [
+                        "Down: discount % → customer pays",
+                        "Up: customer pays → discount %",
+                    ],
+                    horizontal=True,
+                    label_visibility="collapsed",
+                    key="disc_mode",
                 )
-                disc_pct = st.number_input(
-                    "Discount (%)", min_value=0.0, max_value=99.99,
-                    value=0.0, step=0.5, key="disc_pct",
-                )
-                d = disc_pct / 100
 
                 if mode.startswith("Down"):
                     inv = st.number_input(
-                        "Total invoice amount, VAT inclusive (KES)", min_value=0.0,
-                        value=0.0, step=1000.0, format="%.2f", key="disc_total",
+                        "Total invoice amount (KES)",
+                        min_value=0.0,
+                        value=0.0,
+                        step=1000.0,
+                        format="%.2f",
+                        key="disc_total",
                     )
+                    disc_pct = st.number_input(
+                        "Discount (%)",
+                        min_value=0.0,
+                        max_value=100.0,
+                        value=0.0,
+                        step=0.5,
+                        key="disc_pct",
+                    )
+                    incl_vat = st.checkbox(
+                        "Invoice amount includes VAT",
+                        value=True,
+                        key="disc_down_incl_vat",
+                    )
+
+                    d = disc_pct / 100.0
                     disc_amt = inv * d
-                    after = inv - disc_amt
-                    net = after / (1 + vat)
-                    st.metric("Amount less tax (after discount)", kes(net))
+                    customer_pays = max(0.0, inv - disc_amt)
+
+                    if incl_vat:
+                        net = customer_pays / (1.0 + vat) if (1.0 + vat) else customer_pays
+                        vat_amt = customer_pays - net
+                    else:
+                        net = customer_pays
+                        vat_amt = net * vat
+                        customer_pays = net + vat_amt
+
+                    st.metric("Amount the customer will pay", kes(customer_pays))
                     st.caption(
-                        f"Discount {kes(disc_amt)} · Total after discount {kes(after)} · "
-                        f"VAT {kes(after - net)}"
+                        f"Discount {kes(disc_amt)} · Net (less tax) {kes(net)} · "
+                        f"VAT ({vat_pct:g}%) {kes(vat_amt)}"
                     )
                 else:
-                    net = st.number_input(
-                        "Amount less tax, after discount (KES)", min_value=0.0,
-                        value=0.0, step=1000.0, format="%.2f", key="disc_net",
+                    inv = st.number_input(
+                        "Total invoice amount (KES)",
+                        min_value=0.0,
+                        value=0.0,
+                        step=1000.0,
+                        format="%.2f",
+                        key="disc_up_inv",
                     )
-                    before_net = net / (1 - d)
-                    st.metric("Total payable, VAT inclusive", kes(net * (1 + vat)))
+                    customer_pays = st.number_input(
+                        "Amount customer wants to pay (KES)",
+                        min_value=0.0,
+                        value=0.0,
+                        step=1000.0,
+                        format="%.2f",
+                        key="disc_up_pays",
+                    )
+                    incl_vat = st.checkbox(
+                        "Invoice amount includes VAT",
+                        value=True,
+                        key="disc_up_incl_vat",
+                    )
+
+                    if inv > 0:
+                        disc_amt = inv - customer_pays
+                        implied_disc_pct = (disc_amt / inv) * 100.0
+                    else:
+                        disc_amt = 0.0
+                        implied_disc_pct = 0.0
+
+                    if incl_vat:
+                        net_paid = customer_pays / (1.0 + vat) if (1.0 + vat) else customer_pays
+                        vat_paid = customer_pays - net_paid
+                    else:
+                        net_paid = customer_pays
+                        vat_paid = net_paid * vat
+
+                    st.metric("Discount (%)", f"{implied_disc_pct:,.2f}%")
                     st.caption(
-                        f"Before discount (less tax) {kes(before_net)} · "
-                        f"Discount {kes(before_net - net)} · VAT {kes(net * vat)} · "
-                        f"Before discount (VAT inclusive) {kes(before_net * (1 + vat))}"
+                        f"Discount amount {kes(disc_amt)} · Paid net (less tax) {kes(net_paid)} · "
+                        f"Paid VAT ({vat_pct:g}%) {kes(vat_paid)}"
                     )
 
         # ---------- 3 and 4. KRA iTax checkers ----------

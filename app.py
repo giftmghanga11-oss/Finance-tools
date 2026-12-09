@@ -32,8 +32,8 @@ st.markdown(
 # ---------- Pages (Home is the landing page) ----------
 home = st.Page("views/home.py", title="Home", default=True)
 mpesa = st.Page("views/mpesa_statement_consolidator.py", title="M-Pesa Statement Consolidator")
-report = st.Page("views/report.py", title="Report")
-bank = st.Page("views/bank_recons.py", title="Bank Recons")
+report = st.Page("views/report.py", title="Report Generator")
+bank = st.Page("views/bank_recons.py", title="Bank Reconciliation")
 c2b = st.Page("views/c2b_form_filler.py", title="M-Pesa C2B Form Filler")
 
 nav = st.navigation([home, report, mpesa, bank, c2b], position="hidden")

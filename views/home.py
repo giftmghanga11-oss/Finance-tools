@@ -619,14 +619,14 @@ def tools_section():
         with right:
             with st.container(border=True):
                 st.markdown(
-                    icon_title(DISCOUNT_ICON, "Discount", "Discount and VAT calculator"),
+                    icon_title(DISCOUNT_ICON, "Discount", "Discount calculator"),
                     unsafe_allow_html=True,
                 )
                 mode = st.radio(
                     "Direction",
                     [
-                        "Down: discount % → customer pays",
-                        "Up: customer pays → discount %",
+                        "Down: discount % → amount less % discount",
+                        "Up: Amount less discount (Ksh) → discount %",
                     ],
                     horizontal=True,
                     label_visibility="collapsed",

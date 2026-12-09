@@ -16,14 +16,14 @@ SIDE_PAD = "3rem"
 APPS = [
     {
         "slug": "report",
-        "title": "Report",
+        "title": "Report Generator",
         "icon": ROOT / "reports_icon.png",
         "fallback": "📊",
         "page": "views/report.py",
     },
     {
         "slug": "bank_recons",
-        "title": "Bank Recons",
+        "title": "Bank Reconciliator",
         "icon": ROOT / "bank_icon.png",
         "fallback": "🏦",
         "page": "views/bank_recons.py",

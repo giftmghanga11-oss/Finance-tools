@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from converter import build_workbook, load_branches, mapping_csv, output_name, process_zip
+from summary_sheet import add_summary_sheet
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 ICON_PATH = ROOT_DIR / "mpesa_icon.png"
@@ -55,7 +56,7 @@ with col_title:
     st.title("M-Pesa Statement Consolidator")
 st.markdown(
     '<p class="subtitle">Upload a zip of branch statements and get one workbook '
-    "with a sheet per branch.</p>",
+    "with a sheet per branch, plus a SUMMARY sheet at the end.</p>",
     unsafe_allow_html=True,
 )
 
@@ -179,10 +180,12 @@ with tab_issues:
 st.markdown('<div class="step">Step 3 · Download</div>', unsafe_allow_html=True)
 with st.container(border=True):
     blank = st.checkbox("Keep an empty 'Sheet1' at the front (as in your current file)", value=True)
+    st.caption("A SUMMARY sheet is added automatically as the last sheet.")
     d = st.columns(2)
     with d[0]:
         st.download_button(
-            "⬇️ Download consolidated workbook", build_workbook(sts, blank),
+            "⬇️ Download consolidated workbook",
+            add_summary_sheet(build_workbook(sts, blank)),
             file_name=output_name(sts), type="primary", width="stretch",
             key="dl_workbook",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

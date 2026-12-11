@@ -1,199 +1,173 @@
-import hashlib
-from collections import Counter
-from pathlib import Path
+"""Adds a SUMMARY sheet (always the last sheet) to the consolidated workbook.
 
-import pandas as pd
-import streamlit as st
+Layout (matches the SUMMARY.xlsx template):
+  A1 "BRANCH" | B1 "Total Paid In"
+  A2.. branch names (one per branch sheet) | B2.. ='<branch>'!H6
+  last row  "TOTAL" | =SUM(B2:B<last branch row>)
+  E1.. branch names across, E2.. =VLOOKUP(E1,$A$2:$B$<last branch row>,2,0)
+"""
+from io import BytesIO
 
-from converter import build_workbook, load_branches, mapping_csv, output_name, process_zip
-from summary_sheet import add_summary_sheet
+from openpyxl import load_workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-ICON_PATH = ROOT_DIR / "mpesa_icon.png"
+SUMMARY_NAME = "SUMMARY"
+# Cell on each branch sheet that holds the "Total Paid In" figure.
+TOTAL_CELL = "H6"
+# Sheets that are not branches.
+SKIP_SHEETS = {"SHEET1", SUMMARY_NAME}
 
-BRANCHES_PATH = Path(__file__).parent / "branches.csv"
-if not BRANCHES_PATH.exists():
-    BRANCHES_PATH = ROOT_DIR / "branches.csv"
+# Fixed branch sequence for the SUMMARY sheet (strict order, as in the template).
+BRANCH_ORDER = [
+    "KASARANI",
+    "JUJA",
+    "RUAKA",
+    "UTAWALA",
+    "ROASTERS",
+    "EMBU",
+    "MURANGA",
+    "KITENGELA",
+    "KIAMBU",
+    "THIKA",
+    "NGONG",
+    "RONGAI",
+    "KERUGOYA",
+    "KARATINA",
+    "KAMAKIS",
+    "SAIKA",
+    "KENOL",
+    "RUAI",
+    "RUNDA",
+    "GREENSPOT",
+    "SYOKIMAU",
+    "KIKUYU",
+    "ALL SOPS",
+    "NAKURU",
+    "NAIVASHA",
+    "MAKUPA",
+    "MAKONGENI",
+    "KITUI",
+    "MWEA",
+    "NYERI",
+    "PIONEER",
+    "ROMA",
+    "KAKAMEGA",
+    "GITHURAI",
+    "MERU",
+    "RIRUTA",
+    "NGONG TOWN",
+    "DIANI",
+    "OJ",
+    "RUIRU NDANI",
+    "MACHAKOS",
+    "KASARANI 2",
+    "KITENGELA 2",
+    "BEE CENTER",
+    "KIAMBU TOWN",
+    "GACHIE",
+    "KISERIAN",
+    "NAKURU TOWN",
+    "MTWAPA",
+    "NAROK",
+    "JOGOO ROAD",
+    "ZIMMERMAN",
+    "OL KALOU",
+    "NYAHURURU",
+    "KIMBO",
+    "NANYUKI",
+    "THINDIGWA",
+    "EMBU 2",
+    "KERICHO",
+    "NYAMIRA",
+    "KISII",
+    "BUNGOMA",
+    "MIGORI",
+]
 
-# ---------- Styling ----------
-st.markdown(
-    """
-    <style>
-    .block-container { padding-top: 2.5rem; max-width: 1100px; }
-    h1 { font-size: 2rem !important; margin-bottom: 0 !important; padding: 0 !important; }
-    .subtitle { color: #9fb0c3; margin: 0 0 1.25rem 0; font-size: 0.95rem; }
-    .step { font-size: 0.75rem; font-weight: 700; letter-spacing: .08em;
-            text-transform: uppercase; color: #00c853; margin: 1.5rem 0 .25rem 0; }
+_thin = Side(style="thin")
+_border = Border(left=_thin, right=_thin, top=_thin, bottom=_thin)
+_head_fill = PatternFill("solid", fgColor="1F4E79")
+_total_fill = PatternFill("solid", fgColor="DDEBF7")
 
-    /* Tomato red download buttons */
-    .st-key-dl_workbook button,
-    .st-key-dl_csv button {
-        background-color: #FF6347;
-        border: 1px solid #FF6347;
-        color: #ffffff;
-    }
-    .st-key-dl_workbook button:hover,
-    .st-key-dl_csv button:hover {
-        background-color: #E5533A;
-        border-color: #E5533A;
-        color: #ffffff;
-    }
-    .st-key-dl_workbook button p,
-    .st-key-dl_csv button p { color: #ffffff; font-weight: 600; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
 
-# ---------- Header ----------
-col_icon, col_title = st.columns([1, 14], vertical_alignment="center", gap="small")
-with col_icon:
-    if ICON_PATH.exists():
-        st.image(str(ICON_PATH), width=44)
-    else:
-        st.markdown("## 📒")
-with col_title:
-    st.title("M-Pesa Statement Consolidator")
-st.markdown(
-    '<p class="subtitle">Upload a zip of branch statements and get one workbook '
-    "with a sheet per branch, plus a SUMMARY sheet at the end.</p>",
-    unsafe_allow_html=True,
-)
+def _ref(sheet_name: str) -> str:
+    """Quoted sheet reference, safe for spaces and apostrophes."""
+    return "'" + sheet_name.replace("'", "''") + "'"
 
-# ---------- Step 1: Upload ----------
-st.markdown('<div class="step">Step 1 · Upload</div>', unsafe_allow_html=True)
-with st.container(border=True):
-    zf = st.file_uploader(
-        "Zipped folder of branch statements",
-        type=["zip"],
-        help="Accepts .xlsx, .xlsm, .xls and .csv statements inside the zip. "
-             "Duplicate files are skipped automatically.",
-    )
-if not zf:
-    st.info("Drop your zip above to get started.", icon="📂")
-    st.stop()
 
-data = zf.getvalue()
-zid = hashlib.md5(data).hexdigest()[:8]
+def add_summary_sheet(xlsx) -> bytes:
+    """Take the consolidated workbook (bytes or BytesIO) and return bytes with
+    a SUMMARY sheet appended as the very last sheet."""
+    raw = xlsx.getvalue() if hasattr(xlsx, "getvalue") else xlsx
+    wb = load_workbook(BytesIO(raw))
 
-try:
-    mapping = load_branches(BRANCHES_PATH)
-except Exception as e:
-    st.error(f"Couldn't read branches.csv ({BRANCHES_PATH}): {e}")
-    st.stop()
+    # Rebuild from scratch each time so it is always current and always last.
+    if SUMMARY_NAME in wb.sheetnames:
+        del wb[SUMMARY_NAME]
 
-with st.spinner("Reading statements..."):
-    try:
-        res = process_zip(data, mapping)
-    except Exception as e:
-        st.error(f"Couldn't read that zip: {e}")
-        st.stop()
+    sheets = {n.strip().upper(): n for n in wb.sheetnames
+              if n.strip().upper() not in SKIP_SHEETS}
+    # Rows follow BRANCH_ORDER strictly. A listed branch with no sheet in this
+    # workbook still gets its row (value 0, as in the template); any branch not
+    # in the list (a brand-new one) is appended after the listed ones.
+    branches = list(BRANCH_ORDER)
+    extra = [n for k, n in sheets.items() if k not in set(BRANCH_ORDER)]
+    branches += extra
+    ws = wb.create_sheet(SUMMARY_NAME)  # create_sheet appends at the end
+    wb.move_sheet(ws, offset=len(wb.sheetnames) - 1 - wb.sheetnames.index(SUMMARY_NAME))
 
-sts = res["statements"]
-if not sts:
-    st.error("No valid M-Pesa statements found in the zip.")
-    if res["rejected"]:
-        with st.expander(f"Rejected files ({len(res['rejected'])})", expanded=True):
-            st.dataframe(pd.DataFrame(res["rejected"], columns=["File", "Reason"]),
-                         hide_index=True, width="stretch")
-    st.stop()
+    last = len(branches) + 1          # last branch row
+    total_row = last + 1
 
-new = [s for s in sts if s.is_new]
-mismatch = [s for s in sts if s.check == "Totals don't match"]
-main_period = Counter(s.period for s in sts).most_common(1)[0][0]
-odd = [s for s in sts if s.period != main_period]
+    # Headers A1:B1
+    for col, text in ((1, "BRANCH"), (2, "Total Paid In")):
+        c = ws.cell(1, col, text)
+        c.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+        c.fill = _head_fill
+        c.alignment = Alignment(horizontal="center", vertical="center")
+        c.border = _border
+    ws.row_dimensions[1].height = 21.95
 
-# ---------- Step 2: Review ----------
-st.markdown('<div class="step">Step 2 · Review</div>', unsafe_allow_html=True)
+    # Branch rows
+    for i, name in enumerate(branches, start=2):
+        a = ws.cell(i, 1, name)
+        a.font = Font(name="Arial", size=10)
+        a.border = _border
+        sheet = sheets.get(name.strip().upper())
+        b = ws.cell(i, 2, f"={_ref(sheet)}!{TOTAL_CELL}" if sheet else 0)
+        b.font = Font(name="Arial", size=10)
+        b.number_format = "#,##0.00"
+        b.alignment = Alignment(horizontal="right")
+        b.border = _border
 
-m = st.columns(4)
-m[0].metric("Branches", len(sts), border=True)
-m[1].metric("Duplicates skipped", len(res["skipped"]), border=True)
-m[2].metric("New branches", len(new), border=True)
-m[3].metric("Files rejected", len(res["rejected"]), border=True)
+    # Total row
+    a = ws.cell(total_row, 1, "TOTAL")
+    b = ws.cell(total_row, 2, f"=SUM(B2:B{last})")
+    for c in (a, b):
+        c.font = Font(name="Arial", size=10, bold=True)
+        c.fill = _total_fill
+        c.border = _border
+    b.number_format = "#,##0.00"
+    b.alignment = Alignment(horizontal="right")
 
-st.caption(f"Statement date: **{main_period[0][:10]}**  ·  File: {zf.name}")
+    # Horizontal block: names in row 1, lookups in row 2, from column E
+    for k, name in enumerate(branches):
+        col = 5 + k
+        letter = get_column_letter(col)
+        h = ws.cell(1, col, name)
+        h.font = Font(name="Arial", size=9, bold=True)
+        h.fill = _total_fill
+        h.border = _border
+        v = ws.cell(2, col, f"=VLOOKUP({letter}1,$A$2:$B${last},2,0)")
+        v.font = Font(name="Arial", size=10)
+        v.number_format = "#,##0.00"
+        v.border = _border
+        ws.column_dimensions[letter].width = 14
 
-if not odd and not mismatch and not res["rejected"]:
-    st.success("All statements are for the same day and every totals check passed.", icon="✅")
-if odd:
-    st.warning(
-        "Different day: "
-        + ", ".join(f"**{s.sheet_name}** ({s.period[0][:10]})" for s in odd),
-        icon="📅",
-    )
-if mismatch:
-    st.warning(
-        "Totals don't match: " + ", ".join(f"**{s.sheet_name}**" for s in mismatch),
-        icon="⚠️",
-    )
+    ws.column_dimensions["A"].width = 26.7
+    ws.column_dimensions["B"].width = 20.7
 
-if new:
-    with st.container(border=True):
-        st.markdown("**New branches**")
-        st.caption("These short codes aren't in branches.csv. Confirm or edit the sheet names.")
-        ed = st.data_editor(
-            pd.DataFrame({"Short code": [s.short_code for s in new],
-                          "Account holder": [s.holder for s in new],
-                          "Sheet name": [s.sheet_name for s in new]}),
-            disabled=["Short code", "Account holder"], hide_index=True,
-            width="stretch", key=f"new_{zid}")
-        for s, n in zip(new, ed["Sheet name"]):
-            s.sheet_name = str(n).strip() or s.sheet_name
-
-n_skip, n_rej, n_ign = len(res["skipped"]), len(res["rejected"]), len(res["ignored"])
-tab_branches, tab_issues = st.tabs(
-    ["Branches in the workbook", f"Skipped & rejected ({n_skip + n_rej + n_ign})"]
-)
-
-with tab_branches:
-    table = pd.DataFrame({
-        "Sheet": [s.sheet_name for s in sts],
-        "Short code": [s.short_code for s in sts],
-        "Transactions": [s.n_txn for s in sts],
-        "Totals check": ["✅ OK" if s.check == "OK" else f"⚠️ {s.check}" for s in sts],
-        "File": [Path(s.file).name for s in sts],
-    })
-    st.dataframe(
-        table, hide_index=True, width="stretch", height=380,
-        column_config={
-            "Transactions": st.column_config.NumberColumn(format="%d"),
-            "Totals check": st.column_config.TextColumn(width="medium"),
-        },
-    )
-
-with tab_issues:
-    if not (n_skip or n_rej or n_ign):
-        st.write("Nothing was skipped, rejected or ignored.")
-    for title, items, two_col in [("Duplicates skipped", res["skipped"], True),
-                                  ("Rejected files", res["rejected"], True),
-                                  ("Ignored (not a statement file type)", res["ignored"], False)]:
-        if items:
-            st.markdown(f"**{title}** ({len(items)})")
-            if two_col:
-                st.dataframe(pd.DataFrame(items, columns=["File", "Reason"]),
-                             hide_index=True, width="stretch")
-            else:
-                st.write("\n".join(f"- {i}" for i in items))
-
-# ---------- Step 3: Download ----------
-st.markdown('<div class="step">Step 3 · Download</div>', unsafe_allow_html=True)
-with st.container(border=True):
-    blank = st.checkbox("Keep an empty 'Sheet1' at the front (as in your current file)", value=True)
-    st.caption("A SUMMARY sheet is added automatically as the last sheet.")
-    d = st.columns(2)
-    with d[0]:
-        st.download_button(
-            "⬇️ Download consolidated workbook",
-            add_summary_sheet(build_workbook(sts, blank)),
-            file_name=output_name(sts), type="primary", width="stretch",
-            key="dl_workbook",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    if new:
-        with d[1]:
-            st.download_button(
-                "⬇️ Download updated branches.csv", mapping_csv(sts, mapping),
-                file_name="branches.csv", mime="text/csv", width="stretch",
-                key="dl_csv")
-        st.caption("Replace branches.csv in your GitHub repo with this file "
-                   "so the new names are remembered.")
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()

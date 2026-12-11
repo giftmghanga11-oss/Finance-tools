@@ -1,46 +1,199 @@
+import hashlib
+from collections import Counter
+from pathlib import Path
+
+import pandas as pd
 import streamlit as st
 
-st.set_page_config(
-    page_title="Gift's Finance Tools",
-    page_icon="💼",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
+from converter import build_workbook, load_branches, mapping_csv, output_name, process_zip
+from summary_sheet import add_summary_sheet
 
-# ---------- Global look: navy with faded hexagons ----------
+ROOT_DIR = Path(__file__).resolve().parent.parent
+ICON_PATH = ROOT_DIR / "mpesa_icon.png"
+
+BRANCHES_PATH = Path(__file__).parent / "branches.csv"
+if not BRANCHES_PATH.exists():
+    BRANCHES_PATH = ROOT_DIR / "branches.csv"
+
+# ---------- Styling ----------
 st.markdown(
     """
     <style>
-    .stApp {
-        background-color: #0d1b2a;
-        background-image:
-            linear-gradient(to bottom, rgba(13,27,42,0) 0%, rgba(13,27,42,0.85) 100%),
-            url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='100' viewBox='0 0 56 100'%3E%3Cg fill='none' stroke='%231f3b5c' stroke-opacity='0.55' stroke-width='1.5'%3E%3Cpath d='M28 66L0 50L0 16L28 0L56 16L56 50L28 66L28 100'/%3E%3Cpath d='M28 0L28 34L0 50L0 84L28 100L56 84L56 50L28 34'/%3E%3C/g%3E%3C/svg%3E");
-        background-attachment: fixed;
-    }
-    [data-testid="stHeader"] { background: transparent; }
+    .block-container { padding-top: 2.5rem; max-width: 1100px; }
+    h1 { font-size: 2rem !important; margin-bottom: 0 !important; padding: 0 !important; }
+    .subtitle { color: #9fb0c3; margin: 0 0 1.25rem 0; font-size: 0.95rem; }
+    .step { font-size: 0.75rem; font-weight: 700; letter-spacing: .08em;
+            text-transform: uppercase; color: #00c853; margin: 1.5rem 0 .25rem 0; }
 
-    /* No sidebar at all */
-    section[data-testid="stSidebar"],
-    [data-testid="stSidebarCollapsedControl"],
-    [data-testid="collapsedControl"] { display: none !important; }
+    /* Tomato red download buttons */
+    .st-key-dl_workbook button,
+    .st-key-dl_csv button {
+        background-color: #FF6347;
+        border: 1px solid #FF6347;
+        color: #ffffff;
+    }
+    .st-key-dl_workbook button:hover,
+    .st-key-dl_csv button:hover {
+        background-color: #E5533A;
+        border-color: #E5533A;
+        color: #ffffff;
+    }
+    .st-key-dl_workbook button p,
+    .st-key-dl_csv button p { color: #ffffff; font-weight: 600; }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-# ---------- Pages (Home is the landing page) ----------
-home = st.Page("views/home.py", title="Home", default=True)
-mpesa = st.Page("views/mpesa_statement_consolidator.py", title="M-Pesa Statement Consolidator")
-report = st.Page("views/report.py", title="Report Generator")
-bank = st.Page("views/bank_recons.py", title="Bank Reconciliation")
-c2b = st.Page("views/c2b_form_filler.py", title="M-Pesa C2B Form Filler")
+# ---------- Header ----------
+col_icon, col_title = st.columns([1, 14], vertical_alignment="center", gap="small")
+with col_icon:
+    if ICON_PATH.exists():
+        st.image(str(ICON_PATH), width=44)
+    else:
+        st.markdown("## 📒")
+with col_title:
+    st.title("M-Pesa Statement Consolidator")
+st.markdown(
+    '<p class="subtitle">Upload a zip of branch statements and get one workbook '
+    "with a sheet per branch, plus a SUMMARY sheet at the end.</p>",
+    unsafe_allow_html=True,
+)
 
-nav = st.navigation([home, report, mpesa, bank, c2b], position="hidden")
+# ---------- Step 1: Upload ----------
+st.markdown('<div class="step">Step 1 · Upload</div>', unsafe_allow_html=True)
+with st.container(border=True):
+    zf = st.file_uploader(
+        "Zipped folder of branch statements",
+        type=["zip"],
+        help="Accepts .xlsx, .xlsm, .xls and .csv statements inside the zip. "
+             "Duplicate files are skipped automatically.",
+    )
+if not zf:
+    st.info("Drop your zip above to get started.", icon="📂")
+    st.stop()
 
-# On every page except Home, show a way back
-if nav.title != "Home":
-    if st.button("Back to apps", icon=":material/arrow_back:", key="back_home"):
-        st.switch_page(home)
+data = zf.getvalue()
+zid = hashlib.md5(data).hexdigest()[:8]
 
-nav.run()
+try:
+    mapping = load_branches(BRANCHES_PATH)
+except Exception as e:
+    st.error(f"Couldn't read branches.csv ({BRANCHES_PATH}): {e}")
+    st.stop()
+
+with st.spinner("Reading statements..."):
+    try:
+        res = process_zip(data, mapping)
+    except Exception as e:
+        st.error(f"Couldn't read that zip: {e}")
+        st.stop()
+
+sts = res["statements"]
+if not sts:
+    st.error("No valid M-Pesa statements found in the zip.")
+    if res["rejected"]:
+        with st.expander(f"Rejected files ({len(res['rejected'])})", expanded=True):
+            st.dataframe(pd.DataFrame(res["rejected"], columns=["File", "Reason"]),
+                         hide_index=True, width="stretch")
+    st.stop()
+
+new = [s for s in sts if s.is_new]
+mismatch = [s for s in sts if s.check == "Totals don't match"]
+main_period = Counter(s.period for s in sts).most_common(1)[0][0]
+odd = [s for s in sts if s.period != main_period]
+
+# ---------- Step 2: Review ----------
+st.markdown('<div class="step">Step 2 · Review</div>', unsafe_allow_html=True)
+
+m = st.columns(4)
+m[0].metric("Branches", len(sts), border=True)
+m[1].metric("Duplicates skipped", len(res["skipped"]), border=True)
+m[2].metric("New branches", len(new), border=True)
+m[3].metric("Files rejected", len(res["rejected"]), border=True)
+
+st.caption(f"Statement date: **{main_period[0][:10]}**  ·  File: {zf.name}")
+
+if not odd and not mismatch and not res["rejected"]:
+    st.success("All statements are for the same day and every totals check passed.", icon="✅")
+if odd:
+    st.warning(
+        "Different day: "
+        + ", ".join(f"**{s.sheet_name}** ({s.period[0][:10]})" for s in odd),
+        icon="📅",
+    )
+if mismatch:
+    st.warning(
+        "Totals don't match: " + ", ".join(f"**{s.sheet_name}**" for s in mismatch),
+        icon="⚠️",
+    )
+
+if new:
+    with st.container(border=True):
+        st.markdown("**New branches**")
+        st.caption("These short codes aren't in branches.csv. Confirm or edit the sheet names.")
+        ed = st.data_editor(
+            pd.DataFrame({"Short code": [s.short_code for s in new],
+                          "Account holder": [s.holder for s in new],
+                          "Sheet name": [s.sheet_name for s in new]}),
+            disabled=["Short code", "Account holder"], hide_index=True,
+            width="stretch", key=f"new_{zid}")
+        for s, n in zip(new, ed["Sheet name"]):
+            s.sheet_name = str(n).strip() or s.sheet_name
+
+n_skip, n_rej, n_ign = len(res["skipped"]), len(res["rejected"]), len(res["ignored"])
+tab_branches, tab_issues = st.tabs(
+    ["Branches in the workbook", f"Skipped & rejected ({n_skip + n_rej + n_ign})"]
+)
+
+with tab_branches:
+    table = pd.DataFrame({
+        "Sheet": [s.sheet_name for s in sts],
+        "Short code": [s.short_code for s in sts],
+        "Transactions": [s.n_txn for s in sts],
+        "Totals check": ["✅ OK" if s.check == "OK" else f"⚠️ {s.check}" for s in sts],
+        "File": [Path(s.file).name for s in sts],
+    })
+    st.dataframe(
+        table, hide_index=True, width="stretch", height=380,
+        column_config={
+            "Transactions": st.column_config.NumberColumn(format="%d"),
+            "Totals check": st.column_config.TextColumn(width="medium"),
+        },
+    )
+
+with tab_issues:
+    if not (n_skip or n_rej or n_ign):
+        st.write("Nothing was skipped, rejected or ignored.")
+    for title, items, two_col in [("Duplicates skipped", res["skipped"], True),
+                                  ("Rejected files", res["rejected"], True),
+                                  ("Ignored (not a statement file type)", res["ignored"], False)]:
+        if items:
+            st.markdown(f"**{title}** ({len(items)})")
+            if two_col:
+                st.dataframe(pd.DataFrame(items, columns=["File", "Reason"]),
+                             hide_index=True, width="stretch")
+            else:
+                st.write("\n".join(f"- {i}" for i in items))
+
+# ---------- Step 3: Download ----------
+st.markdown('<div class="step">Step 3 · Download</div>', unsafe_allow_html=True)
+with st.container(border=True):
+    blank = st.checkbox("Keep an empty 'Sheet1' at the front (as in your current file)", value=True)
+    st.caption("A SUMMARY sheet is added automatically as the last sheet.")
+    d = st.columns(2)
+    with d[0]:
+        st.download_button(
+            "⬇️ Download consolidated workbook",
+            add_summary_sheet(build_workbook(sts, blank)),
+            file_name=output_name(sts), type="primary", width="stretch",
+            key="dl_workbook",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if new:
+        with d[1]:
+            st.download_button(
+                "⬇️ Download updated branches.csv", mapping_csv(sts, mapping),
+                file_name="branches.csv", mime="text/csv", width="stretch",
+                key="dl_csv")
+        st.caption("Replace branches.csv in your GitHub repo with this file "
+                   "so the new names are remembered.")

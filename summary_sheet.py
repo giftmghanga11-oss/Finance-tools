@@ -18,6 +18,73 @@ TOTAL_CELL = "H6"
 # Sheets that are not branches.
 SKIP_SHEETS = {"SHEET1", SUMMARY_NAME}
 
+# Fixed branch sequence for the SUMMARY sheet (strict order, as in the template).
+BRANCH_ORDER = [
+    "KASARANI",
+    "JUJA",
+    "RUAKA",
+    "UTAWALA",
+    "ROASTERS",
+    "EMBU",
+    "MURANGA",
+    "KITENGELA",
+    "KIAMBU",
+    "THIKA",
+    "NGONG",
+    "RONGAI",
+    "KERUGOYA",
+    "KARATINA",
+    "KAMAKIS",
+    "SAIKA",
+    "KENOL",
+    "RUAI",
+    "RUNDA",
+    "GREENSPOT",
+    "SYOKIMAU",
+    "KIKUYU",
+    "ALL SOPS",
+    "NAKURU",
+    "NAIVASHA",
+    "MAKUPA",
+    "MAKONGENI",
+    "KITUI",
+    "MWEA",
+    "NYERI",
+    "PIONEER",
+    "ROMA",
+    "KAKAMEGA",
+    "GITHURAI",
+    "MERU",
+    "RIRUTA",
+    "NGONG TOWN",
+    "DIANI",
+    "OJ",
+    "RUIRU NDANI",
+    "MACHAKOS",
+    "KASARANI 2",
+    "KITENGELA 2",
+    "BEE CENTER",
+    "KIAMBU TOWN",
+    "GACHIE",
+    "KISERIAN",
+    "NAKURU TOWN",
+    "MTWAPA",
+    "NAROK",
+    "JOGOO ROAD",
+    "ZIMMERMAN",
+    "OL KALOU",
+    "NYAHURURU",
+    "KIMBO",
+    "NANYUKI",
+    "THINDIGWA",
+    "EMBU 2",
+    "KERICHO",
+    "NYAMIRA",
+    "KISII",
+    "BUNGOMA",
+    "MIGORI",
+]
+
 _thin = Side(style="thin")
 _border = Border(left=_thin, right=_thin, top=_thin, bottom=_thin)
 _head_fill = PatternFill("solid", fgColor="1F4E79")
@@ -39,7 +106,14 @@ def add_summary_sheet(xlsx) -> bytes:
     if SUMMARY_NAME in wb.sheetnames:
         del wb[SUMMARY_NAME]
 
-    branches = [n for n in wb.sheetnames if n.strip().upper() not in SKIP_SHEETS]
+    sheets = {n.strip().upper(): n for n in wb.sheetnames
+              if n.strip().upper() not in SKIP_SHEETS}
+    # Rows follow BRANCH_ORDER strictly. A listed branch with no sheet in this
+    # workbook still gets its row (value 0, as in the template); any branch not
+    # in the list (a brand-new one) is appended after the listed ones.
+    branches = list(BRANCH_ORDER)
+    extra = [n for k, n in sheets.items() if k not in set(BRANCH_ORDER)]
+    branches += extra
     ws = wb.create_sheet(SUMMARY_NAME)  # create_sheet appends at the end
     wb.move_sheet(ws, offset=len(wb.sheetnames) - 1 - wb.sheetnames.index(SUMMARY_NAME))
 
@@ -60,7 +134,8 @@ def add_summary_sheet(xlsx) -> bytes:
         a = ws.cell(i, 1, name)
         a.font = Font(name="Arial", size=10)
         a.border = _border
-        b = ws.cell(i, 2, f"={_ref(name)}!{TOTAL_CELL}")
+        sheet = sheets.get(name.strip().upper())
+        b = ws.cell(i, 2, f"={_ref(sheet)}!{TOTAL_CELL}" if sheet else 0)
         b.font = Font(name="Arial", size=10)
         b.number_format = "#,##0.00"
         b.alignment = Alignment(horizontal="right")

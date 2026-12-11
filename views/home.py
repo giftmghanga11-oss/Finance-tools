@@ -139,7 +139,7 @@ st.markdown(
         display: none !important;
     }}
     .block-container {{
-        padding: 5.8rem {SIDE_PAD} 3rem {SIDE_PAD} !important;
+        padding: 4.9rem {SIDE_PAD} 2rem {SIDE_PAD} !important;
         max-width: 100% !important;
     }}
     .sticky-topbar {{
@@ -151,23 +151,23 @@ st.markdown(
         background: rgba(13, 27, 42, 0.94);
         backdrop-filter: blur(8px);
         border-bottom: 1px solid rgba(230, 237, 243, 0.22);
-        padding: 0.7rem {SIDE_PAD};
+        padding: 0.55rem {SIDE_PAD};
         display: flex;
         flex-direction: column;
         align-items: flex-start;
-        gap: 0.15rem;
+        gap: 0.1rem;
     }}
     .sticky-topbar h1 {{
         margin: 0;
         padding: 0;
-        font-size: 1.35rem;
+        font-size: 1.25rem;
         line-height: 1.2;
         color: #f0f6fc;
     }}
     .sticky-topbar p {{
         margin: 0;
         color: #9fb0c3;
-        font-size: 0.9rem;
+        font-size: 0.85rem;
     }}
 
     /* Grouped sections: matching faint rounded blocks.
@@ -177,20 +177,20 @@ st.markdown(
     .st-key-other_apps_box {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
-        border-radius: 22px;
-        padding: 1.5rem 2rem 2rem 2rem;
-        margin-bottom: 1.75rem;
+        border-radius: 20px;
+        padding: 1rem 1.5rem 1.15rem 1.5rem;
+        margin-bottom: 1rem;
     }}
     /* Full-width Contact Me block extending closer to the screen edges */
     .st-key-contact_box {{
         background: rgba(255, 255, 255, 0.035);
         border: 1px solid rgba(230, 237, 243, 0.08);
-        border-radius: 22px;
+        border-radius: 20px;
         margin-left: -{SIDE_PAD};
         margin-right: -{SIDE_PAD};
         width: calc(100% + ({SIDE_PAD} * 2));
-        padding: 1.5rem {SIDE_PAD} 1.75rem {SIDE_PAD};
-        margin-bottom: 1.75rem;
+        padding: 1rem {SIDE_PAD} 1.05rem {SIDE_PAD};
+        margin-bottom: 1rem;
     }}
     .st-key-contact_box [data-testid="stCustomComponentV1"],
     .st-key-contact_box iframe {{
@@ -198,14 +198,17 @@ st.markdown(
         max-width: 100% !important;
     }}
     .section-heading {{
-        margin: 0 0 1.25rem 0;
-        font-size: 1.25rem;
+        margin: 0 0 0.75rem 0;
+        font-size: 1.15rem;
         font-weight: 600;
         color: #f0f6fc;
     }}
     .icon-link {{
-        display: block;
+        display: flex;
+        align-items: center;
+        justify-content: center;
         width: 100%;
+        margin-bottom: 0.45rem;
         text-decoration: none !important;
         border: none !important;
         outline: none !important;
@@ -218,23 +221,28 @@ st.markdown(
     }}
     .icon-link img {{
         display: block;
-        width: 100%;
-        height: auto;
+        width: auto;
+        height: 92px;
+        max-width: 100%;
+        object-fit: contain;
         border: none !important;
         outline: none !important;
         box-shadow: none !important;
-        border-radius: 16px;
+        border-radius: 14px;
     }}
     .icon-fallback {{
         display: flex;
         align-items: center;
         justify-content: center;
-        height: 140px;
-        font-size: 3.5rem;
+        height: 92px;
+        font-size: 2.5rem;
     }}
     [data-testid="stPageLink"] a {{
         justify-content: center;
         font-weight: 600;
+        font-size: 0.9rem;
+        padding-top: 0.3rem;
+        padding-bottom: 0.3rem;
     }}
     </style>
 
@@ -247,32 +255,29 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# My Apps: single faint rounded block from "My Apps" down past the last icon
+# My Apps: single compact row so all icons + Contact Me fit on one screen
 # ------------------------------------------------------------------
 apps_box = st.container(key="apps_box")
 with apps_box:
     st.markdown('<div class="section-heading">My Apps</div>', unsafe_allow_html=True)
 
     def app_card(app):
-        left, mid, right = st.columns([1, 2, 1])
-        with mid:
-            if app["icon"] is not None and app["icon"].exists():
-                src = img_to_data_uri(str(app["icon"]))
-                inner = f'<img src="{src}" alt="{app["title"]}" />'
-            else:
-                inner = f'<div class="icon-fallback">{app["fallback"]}</div>'
+        if app["icon"] is not None and app["icon"].exists():
+            src = img_to_data_uri(str(app["icon"]))
+            inner = f'<img src="{src}" alt="{app["title"]}" />'
+        else:
+            inner = f'<div class="icon-fallback">{app["fallback"]}</div>'
 
-            st.markdown(
-                f'<a class="icon-link" href="?app={app["slug"]}" target="_self">{inner}</a>',
-                unsafe_allow_html=True,
-            )
+        st.markdown(
+            f'<a class="icon-link" href="?app={app["slug"]}" target="_self">{inner}</a>',
+            unsafe_allow_html=True,
+        )
         st.page_link(app["page"], label=app["title"], use_container_width=True)
 
-    for i in range(0, len(APPS), 2):
-        cols = st.columns(2, gap="large")
-        for col, app in zip(cols, APPS[i : i + 2]):
-            with col:
-                app_card(app)
+    cols = st.columns(len(APPS), gap="medium")
+    for col, app in zip(cols, APPS):
+        with col:
+            app_card(app)
 
 # ------------------------------------------------------------------
 # Contact Section: auto-transitioning channel showcase
@@ -292,10 +297,10 @@ with contact_box:
         .stage {{
           width: 100%;
           position: relative;
-          border-radius: 18px;
+          border-radius: 16px;
           background: rgba(13, 27, 42, 0.72);
           border: 1px solid rgba(230, 237, 243, 0.12);
-          padding: 1.5rem 2.25rem;
+          padding: 1rem 1.75rem;
           overflow: hidden;
         }}
         .slide {{
@@ -303,7 +308,7 @@ with contact_box:
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 2rem;
+          gap: 1.5rem;
           transition: opacity 0.45s ease, transform 0.45s ease;
         }}
         .slide.is-fading {{
@@ -314,19 +319,19 @@ with contact_box:
           flex: 1 1 auto;
           display: flex;
           align-items: center;
-          gap: 1.35rem;
+          gap: 1.15rem;
           min-width: 0;
         }}
         .badge {{
           flex: 0 0 auto;
-          width: 68px;
-          height: 68px;
-          border-radius: 16px;
+          width: 54px;
+          height: 54px;
+          border-radius: 14px;
           display: flex;
           align-items: center;
           justify-content: center;
           font-weight: 700;
-          font-size: 1.05rem;
+          font-size: 0.95rem;
           letter-spacing: 0.04em;
           color: #ffffff;
           box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
@@ -336,14 +341,14 @@ with contact_box:
           min-width: 0;
         }}
         .platform {{
-          font-size: 0.8rem;
+          font-size: 0.75rem;
           text-transform: uppercase;
           letter-spacing: 0.08em;
           color: #9fb0c3;
-          margin-bottom: 0.2rem;
+          margin-bottom: 0.15rem;
         }}
         .handle {{
-          font-size: 1.3rem;
+          font-size: 1.15rem;
           font-weight: 700;
           color: #f0f6fc;
           white-space: nowrap;
@@ -351,24 +356,24 @@ with contact_box:
           text-overflow: ellipsis;
         }}
         .detail {{
-          font-size: 0.98rem;
+          font-size: 0.9rem;
           color: #c5d1de;
-          margin-top: 0.25rem;
+          margin-top: 0.15rem;
         }}
         .right-group {{
           display: flex;
           align-items: center;
-          gap: 0.75rem;
+          gap: 0.65rem;
           flex: 0 0 auto;
         }}
         .cta-btn {{
           display: inline-block;
-          padding: 0.65rem 1.3rem;
+          padding: 0.55rem 1.15rem;
           border-radius: 10px;
           color: #ffffff !important;
           text-decoration: none;
           font-weight: 600;
-          font-size: 0.95rem;
+          font-size: 0.9rem;
           white-space: nowrap;
           transition: filter 0.15s ease, transform 0.15s ease;
         }}
@@ -381,10 +386,10 @@ with contact_box:
           color: #e6edf3;
           border: 1px solid rgba(230, 237, 243, 0.16);
           border-radius: 10px;
-          width: 40px;
-          height: 40px;
+          width: 36px;
+          height: 36px;
           cursor: pointer;
-          font-size: 1.05rem;
+          font-size: 1rem;
         }}
         .nav-btn:hover {{
           background: rgba(255, 255, 255, 0.14);
@@ -394,8 +399,8 @@ with contact_box:
           display: flex;
           align-items: center;
           justify-content: space-between;
-          margin-top: 1.15rem;
-          padding-top: 0.8rem;
+          margin-top: 0.85rem;
+          padding-top: 0.65rem;
           border-top: 1px solid rgba(230, 237, 243, 0.08);
         }}
         .dots {{
@@ -404,8 +409,8 @@ with contact_box:
           align-items: center;
         }}
         .dot {{
-          width: 9px;
-          height: 9px;
+          width: 8px;
+          height: 8px;
           border-radius: 999px;
           border: none;
           padding: 0;
@@ -414,16 +419,16 @@ with contact_box:
           transition: width 0.25s ease, background 0.25s ease;
         }}
         .dot.active {{
-          width: 22px;
+          width: 20px;
           background: #38bdf8;
         }}
         .counter {{
-          font-size: 0.82rem;
+          font-size: 0.8rem;
           color: #9fb0c3;
         }}
         @media (max-width: 720px) {{
-          .stage {{ padding: 1.25rem 1.25rem; }}
-          .slide {{ flex-direction: column; align-items: flex-start; gap: 1rem; }}
+          .stage {{ padding: 1rem 1.1rem; }}
+          .slide {{ flex-direction: column; align-items: flex-start; gap: 0.85rem; }}
           .right-group {{ width: 100%; justify-content: flex-start; }}
           .handle {{ white-space: normal; word-break: break-all; }}
         }}
@@ -528,7 +533,7 @@ with contact_box:
     </body>
     </html>
     """
-    components.html(carousel_html, height=240)
+    components.html(carousel_html, height=185)
 
 # ------------------------------------------------------------------
 # Tools: two calculators and two KRA iTax checker links

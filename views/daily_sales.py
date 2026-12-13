@@ -553,7 +553,7 @@ def branch_page():
     over = [core.LABEL[m] for m in core.MODES if figures[m] - ref.get(m, 0) > core.TOL]
     balances = []
     if over:
-        st.info("Your figure is above the POS for: " + ", ".join(over) + ". Enter any balance under returns below.")
+        st.info("Your figure is above the POS for: **********. Enter any balance under returns below if any")
         ed = st.data_editor(
             pd.DataFrame(
                 {

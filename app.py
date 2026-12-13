@@ -35,8 +35,9 @@ mpesa = st.Page("views/mpesa_statement_consolidator.py", title="M-Pesa Statement
 report = st.Page("views/report.py", title="Report Generator")
 bank = st.Page("views/bank_recons.py", title="Bank Reconciliation")
 c2b = st.Page("views/c2b_form_filler.py", title="M-Pesa C2B Form Filler")
+daily_sales = st.Page("views/daily_sales.py", title="Daily Sales Report Portal")
 
-nav = st.navigation([home, report, mpesa, bank, c2b], position="hidden")
+nav = st.navigation([home, report, mpesa, bank, c2b, daily_sales], position="hidden")
 
 # On every page except Home, show a way back
 if nav.title != "Home":

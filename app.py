@@ -1,7 +1,7 @@
 import streamlit as st
 
 st.set_page_config(
-    page_title="Gift's Finance Tools",
+    page_title="Finance Tools",
     page_icon="💼",
     layout="wide",
     initial_sidebar_state="collapsed",

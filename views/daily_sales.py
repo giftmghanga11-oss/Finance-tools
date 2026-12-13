@@ -738,6 +738,27 @@ def hq_page():
             st.success("Saved.")
 
 
+@st.fragment(run_every="15s")
+def branch_hq_notices(branch_name, report_date):
+    subs_rows = rest(
+        "GET",
+        "subs",
+        {
+            "select": "version,status,hq_note,submitted_by",
+            "branch": f"eq.{branch_name}",
+            "date": f"eq.{report_date}",
+            "order": "id",
+        },
+    )
+    for x in subs_rows:
+        st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
+        if x.get("submitted_by") == "HQ":
+            msg = f"HQ adjusted and submitted your report as version {x['version']} ({x['status']})."
+            if x.get("hq_note"):
+                msg += f" Note: {x['hq_note']}"
+            st.info(msg)
+
+
 def branch_page():
     names = [r["branch"] for r in rest("GET", "branches", {"select": "branch", "order": "branch"})]
     dates = sorted({r["date"] for r in rest("GET", "ref", {"select": "date", "order": "date.desc", "limit": "1000"})}, reverse=True)
@@ -751,23 +772,7 @@ def branch_page():
     if pin != rest("GET", "branches", {"select": "pin", "branch": f"eq.{branch}"})[0]["pin"]:
         st.info("Enter your branch PIN and press Enter to open the upload boxes." if not pin else "Incorrect PIN for this branch.")
         return
-    subs_rows = rest(
-        "GET",
-        "subs",
-        {
-            "select": "version,status,hq_note,submitted_by",
-            "branch": f"eq.{branch}",
-            "date": f"eq.{date}",
-            "order": "id",
-        },
-    )
-    for x in subs_rows:
-        st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
-        if x.get("submitted_by") == "HQ":
-            msg = f"HQ adjusted and submitted your report as version {x['version']} ({x['status']})."
-            if x.get("hq_note"):
-                msg += f" Note: {x['hq_note']}"
-            st.info(msg)
+    branch_hq_notices(branch, date)
     cbf = st.file_uploader("Cashbook", type="xlsx")
     wbf = st.file_uploader("Workbook (detailed sales report)", type=["xlsx", "xls", "csv"])
 

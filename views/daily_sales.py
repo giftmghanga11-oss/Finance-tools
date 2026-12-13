@@ -249,14 +249,12 @@ def _write_detail_by_mode_sheet(ws, day_str, summary, subs):
     meta_label_font = Font(name="Calibri", size=11, bold=True)
     version_font = Font(name="Arial", size=10, bold=False, color="000000")
 
-    # Latest submission per branch (subs is ordered by id ascending)
     latest_sub = {}
     for s in subs:
         b = str(s.get("branch", "")).strip().upper()
         if b:
             latest_sub[b] = s
 
-    # Summary lookup for Matches Saify report / Versions
     summary_by_branch = {}
     if not summary.empty and "Branch" in summary.columns:
         for _, r in summary.iterrows():
@@ -264,7 +262,6 @@ def _write_detail_by_mode_sheet(ws, day_str, summary, subs):
             if b:
                 summary_by_branch[b] = r
 
-    # Preserve exact branch sequence, appending any unexpected new branch before TOTAL
     branches = list(DETAIL_BRANCH_SEQUENCE)
     seen = set(branches)
     for b in list(summary_by_branch.keys()) + list(latest_sub.keys()):
@@ -272,13 +269,11 @@ def _write_detail_by_mode_sheet(ws, day_str, summary, subs):
             branches.append(b)
             seen.add(b)
 
-    # Row 1: Report Date in B1
     ws.cell(1, 1, "Date").font = Font(name="Calibri", size=11, bold=False)
     date_cell = ws.cell(1, 2, dt.date.fromisoformat(day_str))
     date_cell.font = Font(name="Calibri", size=11, bold=False)
     date_cell.number_format = "mm-dd-yy"
 
-    # Row 2: BRANCH NAME + ordered branches + TOTAL
     c_hdr = ws.cell(2, 1, "BRANCH NAME")
     c_hdr.font = header_font
     c_hdr.fill = header_fill
@@ -296,7 +291,6 @@ def _write_detail_by_mode_sheet(ws, day_str, summary, subs):
     c_tot_hdr.fill = header_fill
     c_tot_hdr.border = grid_border
 
-    # Pre-extract mode amounts for each branch
     branch_modes = {}
     for b in branches:
         s = latest_sub.get(b)
@@ -304,7 +298,6 @@ def _write_detail_by_mode_sheet(ws, day_str, summary, subs):
 
     last_branch_letter = get_column_letter(total_col - 1)
 
-    # Rows 3..9: Sales by mode
     for offset, (row_label, _) in enumerate(DETAIL_MODE_ROWS):
         r = 3 + offset
         lbl_cell = ws.cell(r, 1, row_label)
@@ -322,7 +315,6 @@ def _write_detail_by_mode_sheet(ws, day_str, summary, subs):
         tot_cell.font = data_font
         tot_cell.border = grid_border
 
-    # Row 10: TOTAL SALES
     tot_lbl = ws.cell(10, 1, "TOTAL SALES")
     tot_lbl.font = total_font
     tot_lbl.fill = total_fill
@@ -335,7 +327,6 @@ def _write_detail_by_mode_sheet(ws, day_str, summary, subs):
         cell.fill = total_fill
         cell.border = grid_border
 
-    # Row 11: Version (latest uploaded version) & Row 12: Report Match
     ver_lbl = ws.cell(11, 1, "Version")
     ver_lbl.font = meta_label_font
 
@@ -404,7 +395,6 @@ def day_report_ui():
 
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
-        # 1. Summary sheet (with light red fill + dark red text for unsubmitted branches)
         summary.to_excel(w, sheet_name="Summary", index=False)
         ws_sum = w.sheets["Summary"]
         if "Submitted" in summary.columns:
@@ -417,15 +407,12 @@ def day_report_ui():
                         cell.fill = unsubmitted_fill
                         cell.font = unsubmitted_font
 
-        # 2. Detail by mode sheet (exact template layout, branch order, report date & latest version)
         ws_det = w.book.create_sheet(title="Detail by mode")
         _write_detail_by_mode_sheet(ws_det, day, summary, subs)
 
-        # 3. Balance under returns (only if non-empty, matching existing behavior)
         if not bal.empty:
             bal.to_excel(w, sheet_name="Balance under returns", index=False)
 
-        # Auto-fit column widths across all sheets
         for ws in w.book.worksheets:
             for col in ws.columns:
                 col_letter = col[0].column_letter
@@ -598,69 +585,4 @@ def branch_page():
                     "reason": x["Reason"],
                 }
             )
-    table, errs, ok = core.compare(figures, ref, balances)
-    st.dataframe(table.style.format({c: "{:,.2f}" for c in table.columns if c not in ("Mode", "OK")}), hide_index=True)
-    for e in errs:
-        st.error(e)
-    if not ok:
-        st.error("Your report does not match the system. Submit is locked.")
-    sig = (branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2))
-    if st.session_state.get("snd_sig") != sig:  # play once per upload or change, not on every refresh
-        st.session_state["snd_sig"] = sig
-        play("match" if ok else "error")
-    if st.button("Submit", disabled=not (ok and wbf)):
-        old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
-        v = max([o["version"] for o in old], default=0) + 1
-        base = f"{safe(branch)}/{date}/v{v}"
-        put_file(f"{base}_cashbook_{safe(cbf.name)}", cbf.getvalue())
-        put_file(f"{base}_workbook_{safe(wbf.name)}", wbf.getvalue())
-        rest(
-            "POST",
-            "subs",
-            body={
-                "branch": branch,
-                "date": date,
-                "version": v,
-                "status": "Submitted",
-                "cashbook_path": f"{base}_cashbook_{safe(cbf.name)}",
-                "cb_name": cbf.name,
-                "workbook_path": f"{base}_workbook_{safe(wbf.name)}",
-                "wb_name": wbf.name,
-                "figures": table.to_dict("records"),
-                "balances": balances,
-            },
-        )
-        subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
-        body = "Please find attached today's sales report."
-        if balances:
-            body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
-        to = list(S("accounts_emails", []))
-        files = [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())]
-        if not to:
-            st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
-        if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
-            bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
-            sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
-            st.success(f"Submitted (version {v}). " + ("Accounts notified." if sent else ""))
-            if not sent:
-                st.warning(msg)
-        else:  # default: a ready-to-send draft for the cashier's own Outlook
-            st.session_state["draft"] = {
-                "key": (branch, date),
-                "v": v,
-                "subject": subject,
-                "body": body,
-                "to": to,
-                "eml": build_eml(to, subject, body, files),
-                "names": [cbf.name, wbf.name],
-            }
-        play("success")
-    show_draft(branch, date)
-
-
-st.title("Daily Sales Report Portal")
-role = st.radio("I am", ["Branch", "HQ"], horizontal=True)
-try:
-    {"Branch": branch_page, "HQ": hq_page}[role]()
-except (RuntimeError, requests.RequestException) as e:
-    st.error(f"Could not reach Supabase: {e}")
+    table, errs, ok =

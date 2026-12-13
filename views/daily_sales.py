@@ -9,7 +9,8 @@ import re
 import smtplib
 from urllib.parse import quote
 
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 import pandas as pd
 import requests
 import streamlit as st
@@ -17,6 +18,29 @@ import streamlit.components.v1 as components
 import core
 
 ROOT = Path(__file__).resolve().parent.parent
+
+DETAIL_BRANCH_SEQUENCE = [
+    "KASARANI", "JUJA", "RUAKA", "UTAWALA", "ROASTERS", "EMBU", "MURANGA",
+    "KITENGELA", "KIAMBU", "THIKA", "NGONG", "RONGAI", "KERUGOYA", "KARATINA",
+    "KAMAKIS", "SAIKA", "KENOL", "RUAI", "RUNDA", "GREENSPOT", "SYOKIMAU",
+    "KIKUYU", "ALL SOPS", "NAKURU", "NAIVASHA", "MAKUPA", "MAKONGENI", "KITUI",
+    "MWEA", "NYERI", "ELD PIONEER", "ELD ROMA", "KAKAMEGA", "GITHURAI", "MERU",
+    "RIRUTA", "NGONG TOWN", "DIANI", "OJ", "RUIRU NDANI", "MACHAKOS",
+    "KASARAN 2", "KITENGELA 2", "BEE CENTRE", "KIAMBU TOWN", "GACHIE",
+    "KISERIAN", "NAKURU TOWN", "MTWAPA", "NAROK", "JOGOO ROAD", "ZIMMERMAN",
+    "OL KALOU", "NYAHURURU", "KIMBO", "NANYUKI", "THINDIGUA", "EMBU 2",
+    "KERICHO", "NYAMIRA", "KISII", "BUNGOMA", "MIGORI",
+]
+
+DETAIL_MODE_ROWS = [
+    ("MPESA SALES", ("mpesa", "mpesa sales", "m-pesa", "m-pesa sales")),
+    ("CREDIT CARD SALES", ("card", "credit card", "credit card sales", "pdq", "visa")),
+    ("BANK TRANFER SALES", ("bank", "bank transfer", "bank tranfer", "bank transfer sales", "bank tranfer sales", "eft", "rtgs")),
+    ("CHQ RECEIPTS SALES", ("cheque", "chq", "chq receipts", "chq receipts sales", "cheque receipts")),
+    ("ON ACCOUNT SALES", ("on account", "on_account", "on account sales")),
+    ("CREDIT SALES", ("credit", "credit sales")),
+    ("CASH SALES", ("cash", "cash sales")),
+]
 
 st.html(
     "<style>[data-testid='stElementContainer']:has(iframe[height='0']) "
@@ -164,6 +188,192 @@ def show_draft(branch, date):
         st.warning("Attach: " + " and ".join(d["names"]))
 
 
+def _extract_mode_amounts(figures_records):
+    """Map a submission's figures list into the 7 standard Detail by mode rows."""
+    out = {row_label: 0.0 for row_label, _ in DETAIL_MODE_ROWS}
+    if not figures_records:
+        return out
+
+    alias_to_row = {}
+    for row_label, aliases in DETAIL_MODE_ROWS:
+        alias_to_row[row_label.lower()] = row_label
+        for a in aliases:
+            alias_to_row[a.lower()] = row_label
+    for code, lbl in getattr(core, "LABEL", {}).items():
+        if lbl.lower() in alias_to_row:
+            alias_to_row[str(code).lower()] = alias_to_row[lbl.lower()]
+
+    for rec in figures_records:
+        raw_mode = str(rec.get("Mode", "")).strip().lower()
+        target = alias_to_row.get(raw_mode)
+        if not target:
+            for alias, row_label in alias_to_row.items():
+                if alias and (alias in raw_mode or raw_mode in alias):
+                    target = row_label
+                    break
+        if not target:
+            continue
+
+        val = None
+        for col in ("Cashbook", "Submitted", "Branch", "Actual", "Amount", "Value"):
+            if col in rec and rec[col] is not None and pd.notna(rec[col]):
+                val = rec[col]
+                break
+        if val is None:
+            for k, v in rec.items():
+                if k not in ("Mode", "OK", "POS", "Saify", "Reference", "Difference", "Variance") and isinstance(v, (int, float)) and pd.notna(v):
+                    val = v
+                    break
+        if val is not None:
+            try:
+                out[target] += float(val)
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def _write_detail_by_mode_sheet(ws, day_str, summary, subs):
+    """Build the 'Detail by mode' sheet matching the exact template layout, branch order, date, and latest version."""
+    thin = Side(style="thin", color="000000")
+    grid_border = Border(top=thin, bottom=thin, left=thin, right=thin)
+
+    header_font = Font(name="Arial", size=10, bold=True, color="000000")
+    header_fill = PatternFill(start_color="DAE9F8", end_color="DAE9F8", fill_type="solid")
+
+    mode_label_font = Font(name="Arial", size=10, bold=True, color="000000")
+    data_font = Font(name="Calibri", size=11, bold=False, color="000000")
+
+    total_font = Font(name="Arial", size=10, bold=True, color="000000")
+    total_fill = PatternFill(start_color="F2F2F2", end_color="F2F2F2", fill_type="solid")
+
+    meta_label_font = Font(name="Calibri", size=11, bold=True)
+    version_font = Font(name="Arial", size=10, bold=False, color="000000")
+
+    # Latest submission per branch (subs is ordered by id ascending)
+    latest_sub = {}
+    for s in subs:
+        b = str(s.get("branch", "")).strip().upper()
+        if b:
+            latest_sub[b] = s
+
+    # Summary lookup for Matches Saify report / Versions
+    summary_by_branch = {}
+    if not summary.empty and "Branch" in summary.columns:
+        for _, r in summary.iterrows():
+            b = str(r.get("Branch", "")).strip().upper()
+            if b:
+                summary_by_branch[b] = r
+
+    # Preserve exact branch sequence, appending any unexpected new branch before TOTAL
+    branches = list(DETAIL_BRANCH_SEQUENCE)
+    seen = set(branches)
+    for b in list(summary_by_branch.keys()) + list(latest_sub.keys()):
+        if b and b not in seen:
+            branches.append(b)
+            seen.add(b)
+
+    # Row 1: Report Date in B1
+    ws.cell(1, 1, "Date").font = Font(name="Calibri", size=11, bold=False)
+    date_cell = ws.cell(1, 2, dt.date.fromisoformat(day_str))
+    date_cell.font = Font(name="Calibri", size=11, bold=False)
+    date_cell.number_format = "mm-dd-yy"
+
+    # Row 2: BRANCH NAME + ordered branches + TOTAL
+    c_hdr = ws.cell(2, 1, "BRANCH NAME")
+    c_hdr.font = header_font
+    c_hdr.fill = header_fill
+    c_hdr.border = grid_border
+
+    for idx, b in enumerate(branches, start=2):
+        cell = ws.cell(2, idx, b)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.border = grid_border
+
+    total_col = len(branches) + 2
+    c_tot_hdr = ws.cell(2, total_col, "TOTAL")
+    c_tot_hdr.font = header_font
+    c_tot_hdr.fill = header_fill
+    c_tot_hdr.border = grid_border
+
+    # Pre-extract mode amounts for each branch
+    branch_modes = {}
+    for b in branches:
+        s = latest_sub.get(b)
+        branch_modes[b] = _extract_mode_amounts(s.get("figures") if s else None)
+
+    last_branch_letter = get_column_letter(total_col - 1)
+
+    # Rows 3..9: Sales by mode
+    for offset, (row_label, _) in enumerate(DETAIL_MODE_ROWS):
+        r = 3 + offset
+        lbl_cell = ws.cell(r, 1, row_label)
+        lbl_cell.font = mode_label_font
+        lbl_cell.border = grid_border
+
+        for idx, b in enumerate(branches, start=2):
+            val = branch_modes[b][row_label]
+            val = int(val) if float(val).is_integer() else round(val, 2)
+            cell = ws.cell(r, idx, val)
+            cell.font = data_font
+            cell.border = grid_border
+
+        tot_cell = ws.cell(r, total_col, f"=SUM(B{r}:{last_branch_letter}{r})")
+        tot_cell.font = data_font
+        tot_cell.border = grid_border
+
+    # Row 10: TOTAL SALES
+    tot_lbl = ws.cell(10, 1, "TOTAL SALES")
+    tot_lbl.font = total_font
+    tot_lbl.fill = total_fill
+    tot_lbl.border = grid_border
+
+    for idx in range(2, total_col + 1):
+        col_letter = get_column_letter(idx)
+        cell = ws.cell(10, idx, f"=SUM({col_letter}3:{col_letter}9)")
+        cell.font = total_font
+        cell.fill = total_fill
+        cell.border = grid_border
+
+    # Row 11: Version (latest uploaded version) & Row 12: Report Match
+    ver_lbl = ws.cell(11, 1, "Version")
+    ver_lbl.font = meta_label_font
+
+    match_lbl = ws.cell(12, 1, "Report Match")
+    match_lbl.font = meta_label_font
+
+    for idx, b in enumerate(branches, start=2):
+        s = latest_sub.get(b)
+        srow = summary_by_branch.get(b)
+
+        ver_val = None
+        if s and s.get("version") is not None:
+            ver_val = int(s["version"])
+        elif srow is not None and pd.notna(srow.get("Versions")):
+            try:
+                ver_val = int(srow["Versions"])
+            except (TypeError, ValueError):
+                ver_val = None
+
+        v_cell = ws.cell(11, idx, ver_val)
+        v_cell.font = version_font
+
+        match_val = None
+        if srow is not None:
+            m_str = str(srow.get("Matches Saify report", "")).strip().lower()
+            if m_str == "yes":
+                match_val = True
+            elif m_str == "no":
+                match_val = False
+        elif s is not None:
+            figs = s.get("figures") or []
+            if figs and any("OK" in f for f in figs):
+                match_val = all(bool(f.get("OK")) for f in figs if "OK" in f)
+
+        m_cell = ws.cell(12, idx, match_val)
+        m_cell.font = data_font
+
+
 def day_report_ui():
     latest = rest("GET", "ref", {"select": "date", "order": "date.desc", "limit": "1"})
     default = dt.date.fromisoformat(latest[0]["date"]) if latest else dt.date.today()
@@ -194,26 +404,38 @@ def day_report_ui():
 
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
-        for name, df in (("Summary", summary), ("Detail by mode", detail), ("Balance under returns", bal)):
-            if df.empty and name != "Summary":
-                continue
-            df.to_excel(w, sheet_name=name, index=False)
-            ws = w.sheets[name]
+        # 1. Summary sheet (with light red fill + dark red text for unsubmitted branches)
+        summary.to_excel(w, sheet_name="Summary", index=False)
+        ws_sum = w.sheets["Summary"]
+        if "Submitted" in summary.columns:
+            sub_col_idx = summary.columns.get_loc("Submitted") + 1
+            for row_idx in range(2, len(summary) + 2):
+                val = str(ws_sum.cell(row=row_idx, column=sub_col_idx).value or "").strip().lower()
+                if val == "no":
+                    for col_idx in range(1, len(summary.columns) + 1):
+                        cell = ws_sum.cell(row=row_idx, column=col_idx)
+                        cell.fill = unsubmitted_fill
+                        cell.font = unsubmitted_font
 
-            if name == "Summary" and "Submitted" in df.columns:
-                sub_col_idx = df.columns.get_loc("Submitted") + 1
-                for row_idx in range(2, len(df) + 2):
-                    val = str(ws.cell(row=row_idx, column=sub_col_idx).value or "").strip().lower()
-                    if val == "no":
-                        for col_idx in range(1, len(df.columns) + 1):
-                            cell = ws.cell(row=row_idx, column=col_idx)
-                            cell.fill = unsubmitted_fill
-                            cell.font = unsubmitted_font
+        # 2. Detail by mode sheet (exact template layout, branch order, report date & latest version)
+        ws_det = w.book.create_sheet(title="Detail by mode")
+        _write_detail_by_mode_sheet(ws_det, day, summary, subs)
 
+        # 3. Balance under returns (only if non-empty, matching existing behavior)
+        if not bal.empty:
+            bal.to_excel(w, sheet_name="Balance under returns", index=False)
+
+        # Auto-fit column widths across all sheets
+        for ws in w.book.worksheets:
             for col in ws.columns:
-                ws.column_dimensions[col[0].column_letter].width = min(
-                    40, max(len(str(x.value or "")) for x in col) + 2
-                )
+                col_letter = col[0].column_letter
+                max_len = 0
+                for cell in col:
+                    v = str(cell.value or "")
+                    if v.startswith("="):
+                        v = "123,456,789"
+                    max_len = max(max_len, len(v))
+                ws.column_dimensions[col_letter].width = min(40, max(12, max_len + 2))
 
     kw = dict(file_name=f"Daily_report_{day}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     try:

@@ -170,10 +170,15 @@ def build_eml(to, subject, body, files):
 
 
 def show_draft(branch, date):
+    """Step 3 notification: the report is saved and submitted; then the email to accounts."""
     d = st.session_state.get("draft")
     if not d or d["key"] != (branch, date):
         return
-    st.success(f"Report verified and saved (version {d['v']})")
+    st.success(f"Report verified and saved (version {d['v']}) and submitted successfully.")
+    st.info(
+        "Your report is saved and visible to HQ. Now send the email below "
+        "so accounts also receive the two files by mail."
+    )
     kw = dict(file_name=safe(f"{branch}_{date}_v{d['v']}") + ".eml", mime="message/rfc822")
     try:
         st.download_button("1. Download the email (files already attached)", d["eml"], on_click="ignore", **kw)
@@ -607,8 +612,17 @@ def branch_page():
         st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
     cbf = st.file_uploader("Cashbook", type="xlsx")
     wbf = st.file_uploader("Workbook (detailed sales report)", type=["xlsx", "xls", "csv"])
+
+    # Notification 1: what has been attached
+    if cbf and wbf:
+        st.success(f"Attached: cashbook ({cbf.name}) and workbook ({wbf.name}).")
+    elif cbf:
+        st.warning(f"Cashbook attached ({cbf.name}). The workbook is not attached yet, and you need it to submit.")
+    elif wbf:
+        st.warning(f"Workbook attached ({wbf.name}). Attach the cashbook so your report can be checked.")
     if not cbf:
         return
+
     day = int(date[-2:])
     try:
         sheet, fday, fbranch, figures = core.parse_cashbook(cbf, day)
@@ -671,8 +685,21 @@ def branch_page():
     sig = (branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2))
     if st.session_state.get("snd_sig") != sig:  # play once per upload or change, not on every refresh
         st.session_state["snd_sig"] = sig
+        st.session_state.pop("draft", None)  # new upload or change: hide the previous submission message
         play("match" if ok else "error")
+
+    # Notification 2: verified (shown until the report is submitted)
+    pre = st.empty()
+    if ok and st.session_state.get("submitted_sig") != sig:
+        _old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
+        next_v = max([o["version"] for o in _old], default=0) + 1
+        if wbf:
+            pre.success(f"Report verified: it matches the Saify report. Press Submit to save it as version {next_v}.")
+        else:
+            pre.warning("Report verified: it matches the Saify report, but the workbook is not attached. Attach the workbook to submit.")
+
     if st.button("Submit", disabled=not (ok and wbf)):
+        pre.empty()
         old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
         v = max([o["version"] for o in old], default=0) + 1
         base = f"{safe(branch)}/{date}/v{v}"
@@ -694,6 +721,7 @@ def branch_page():
                 "balances": balances,
             },
         )
+        st.session_state["submitted_sig"] = sig
         subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
         body = "Please find attached today's sales report."
         if balances:
@@ -705,7 +733,7 @@ def branch_page():
         if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
             bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
             sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
-            st.success(f"Submitted (version {v}). " + ("Accounts notified." if sent else ""))
+            st.success(f"Report verified and saved (version {v}) and submitted successfully. " + ("Accounts notified by email." if sent else ""))
             if not sent:
                 st.warning(msg)
         else:  # default: a ready-to-send draft for the cashier's own Outlook
@@ -719,6 +747,7 @@ def branch_page():
                 "names": [cbf.name, wbf.name],
             }
         play("success")
+    # Notification 3: submitted
     show_draft(branch, date)
 
 

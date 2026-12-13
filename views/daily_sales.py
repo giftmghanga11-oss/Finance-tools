@@ -187,12 +187,7 @@ def day_report_ui():
     c[3].metric("Confirmed", int((summary["HQ status"] == "Confirmed").sum()))
     c[4].metric("Not matching Saify report", int((summary["Matches Saify report"] == "No").sum()))
 
-    def highlight_unsubmitted(row):
-        if str(row.get("Submitted", "")).strip().lower() == "no":
-            return ["background-color: #FFC7CE; color: #9C0006;"] * len(row)
-        return [""] * len(row)
-
-    st.dataframe(summary.style.apply(highlight_unsubmitted, axis=1), hide_index=True)
+    st.dataframe(summary, hide_index=True)
 
     unsubmitted_fill = PatternFill(start_color="FFC7CE", end_color="FFC7CE", fill_type="solid")
     unsubmitted_font = Font(color="9C0006")

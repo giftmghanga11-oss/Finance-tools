@@ -173,7 +173,7 @@ def show_draft(branch, date):
     d = st.session_state.get("draft")
     if not d or d["key"] != (branch, date):
         return
-    st.success(f"Report verified and saved (version {d['v']}). Send it to accounts now:")
+    st.success(f"Report verified and saved (version {d['v']})")
     kw = dict(file_name=safe(f"{branch}_{date}_v{d['v']}") + ".eml", mime="message/rfc822")
     try:
         st.download_button("1. Download the email (files already attached)", d["eml"], on_click="ignore", **kw)

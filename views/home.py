@@ -42,6 +42,13 @@ APPS = [
         "fallback": "📝",
         "page": "views/c2b_form_filler.py",
     },
+    {
+        "slug": "daily_sales",
+        "title": "Daily Sales Report Portal",
+        "icon": ROOT / "daily_sales_icon.png",
+        "fallback": "🧾",
+        "page": "views/daily_sales.py",
+    },
 ]
 
 CONTACT_CHANNELS = [

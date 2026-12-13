@@ -176,8 +176,8 @@ def show_draft(branch, date):
         return
     st.success(f"Report verified and saved (version {d['v']}) and submitted successfully.")
     st.info(
-        "Your report is saved and visible to HQ. Now send the email below "
-        "so accounts also receive the two files by mail."
+        "Your report is saved and visible to HQ.  "
+        "."
     )
     kw = dict(file_name=safe(f"{branch}_{date}_v{d['v']}") + ".eml", mime="message/rfc822")
     try:

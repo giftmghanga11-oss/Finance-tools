@@ -1,0 +1,398 @@
+import base64, io, json, random, re, smtplib, datetime as dt
+from pathlib import Path
+from email.message import EmailMessage
+from email.utils import formataddr
+from urllib.parse import quote
+import pandas as pd
+import requests
+import streamlit as st
+import streamlit.components.v1 as components
+import core
+
+ROOT = Path(__file__).resolve().parent.parent
+
+st.html("<style>[data-testid='stElementContainer']:has(iframe[height='0']) {height: 0; min-height: 0; margin: 0; overflow: hidden;}</style>")
+if not hasattr(core, "day_report"):
+    st.error("core.py in the root folder is out of date. Replace it with the newest core.py and restart.")
+    st.stop()
+
+
+def S(key, default=None):
+    try:
+        return st.secrets.get(key, default)
+    except Exception:
+        return default
+
+
+try:
+    list(st.secrets.keys())
+except FileNotFoundError:
+    pass
+except Exception as e:
+    st.error(f"Your secrets.toml has a mistake and could not be read: {e}")
+    st.stop()
+
+URL, KEY = (S("supabase_url") or "").rstrip("/"), S("supabase_key") or ""
+if not URL or not KEY:
+    st.error("Add supabase_url and supabase_key to .streamlit/secrets.toml (or Streamlit Cloud Secrets), then restart.")
+    st.stop()
+HDR = {"apikey": KEY}
+if KEY.startswith("eyJ"):
+    HDR["Authorization"] = f"Bearer {KEY}"
+
+
+def rest(method, table, params=None, body=None, prefer=None):
+    h = {**HDR, "Content-Type": "application/json"}
+    if prefer:
+        h["Prefer"] = prefer
+    r = requests.request(method, f"{URL}/rest/v1/{table}", headers=h, params=params, json=body, timeout=30)
+    if not r.ok:
+        raise RuntimeError(f"Supabase error {r.status_code}: {r.text[:300]}")
+    return r.json() if r.text else []
+
+
+def put_file(path, data):
+    r = requests.post(
+        f"{URL}/storage/v1/object/reports/{quote(path)}",
+        data=data,
+        timeout=60,
+        headers={**HDR, "Content-Type": "application/octet-stream", "x-upsert": "true"},
+    )
+    if not r.ok:
+        raise RuntimeError(f"File upload failed {r.status_code}: {r.text[:300]}")
+
+
+def get_file(path):
+    r = requests.get(f"{URL}/storage/v1/object/reports/{quote(path)}", headers=HDR, timeout=60)
+    r.raise_for_status()
+    return r.content
+
+
+def safe(name):
+    return re.sub(r"[^A-Za-z0-9._-]", "_", name)
+
+
+def send_mail(to, subject, body, files=(), reply_to=None, cc=None, sender_name=None):
+    if not S("smtp_host"):
+        return False, "Email is not configured (add smtp_* secrets)."
+    try:
+        msg = EmailMessage()
+        msg["From"], msg["Subject"] = formataddr((sender_name or "", S("smtp_user"))), subject
+        msg["To"] = to if isinstance(to, str) else ", ".join(to)
+        if cc:
+            msg["Cc"] = cc
+        if reply_to:
+            msg["Reply-To"] = reply_to
+        msg.set_content(body)
+        for name, data in files:
+            msg.add_attachment(data, maintype="application", subtype="octet-stream", filename=name)
+        port = int(S("smtp_port", 465))
+        with (smtplib.SMTP_SSL(S("smtp_host"), port, timeout=30) if port == 465 else smtplib.SMTP(S("smtp_host"), port, timeout=30)) as s:
+            if port != 465:
+                s.starttls()
+            s.login(S("smtp_user"), S("smtp_password"))
+            s.send_message(msg)
+        return True, ""
+    except Exception as e:
+        return False, f"Email failed: {e}"
+
+
+SOUNDS = ROOT / "sounds"
+
+
+@st.cache_data
+def sound(kind):
+    """sounds/error.mp3 for a mismatch; sounds/success.mp3 for a match and for a submitted report."""
+    f = SOUNDS / ("error.mp3" if kind == "error" else "success.mp3")
+    return f.read_bytes() if f.exists() else None
+
+
+def play(kind):
+    data = sound(kind)
+    if not data:
+        return
+    b64 = base64.b64encode(data).decode()
+    components.html(f"<script>new Audio('data:audio/mpeg;base64,{b64}').play().catch(function(){{}});</script>", height=0)
+
+
+def build_eml(to, subject, body, files):
+    """An unsent email draft (.eml) with the files attached; Outlook opens it ready to send."""
+    m = EmailMessage()
+    m["To"], m["Subject"], m["X-Unsent"] = ", ".join(to), subject, "1"
+    m.set_content(body)
+    for name, data in files:
+        m.add_attachment(data, maintype="application", subtype="octet-stream", filename=name)
+    return m.as_bytes()
+
+
+def show_draft(branch, date):
+    d = st.session_state.get("draft")
+    if not d or d["key"] != (branch, date):
+        return
+    st.success(f"Report verified and saved (version {d['v']}). Send it to accounts now:")
+    kw = dict(file_name=safe(f"{branch}_{date}_v{d['v']}") + ".eml", mime="message/rfc822")
+    try:
+        st.download_button("1. Download the email (files already attached)", d["eml"], on_click="ignore", **kw)
+    except TypeError:
+        st.download_button("1. Download the email (files already attached)", d["eml"], **kw)
+    st.caption("2. Open the downloaded file. Outlook shows a ready email with both files attached. Check it and click Send.")
+    to = ",".join(d["to"])
+    qs = f"subject={quote(d['subject'])}&body={quote(d['body'])}"
+    with st.expander("Outlook did not open it? Use a link instead (you attach the files yourself)"):
+        st.link_button("Open my mailbox", f"mailto:{to}?{qs}")
+        st.link_button("Open Outlook on the web", f"https://outlook.office.com/mail/deeplink/compose?to={quote(to)}&{qs}")
+        st.warning("Attach: " + " and ".join(d["names"]))
+
+
+def day_report_ui():
+    latest = rest("GET", "ref", {"select": "date", "order": "date.desc", "limit": "1"})
+    default = dt.date.fromisoformat(latest[0]["date"]) if latest else dt.date.today()
+    day = str(st.date_input("Report date (any past day)", value=default))
+    refs = {r["branch"]: r["data"] for r in rest("GET", "ref", {"select": "branch,data", "date": f"eq.{day}"})}
+    subs = rest("GET", "subs", {"select": "*", "date": f"eq.{day}", "order": "id"})
+    if not refs and not subs:
+        st.info(f"No report saved for {day}. Pick another date.")
+        return
+    if refs and not subs:
+        st.warning(f"The POS reference for {day} is saved, but no branch has submitted a report for it yet.")
+    if not refs:
+        st.warning("No POS reference was uploaded for this date, so submissions cannot be re-checked.")
+    summary, detail, bal = core.day_report(refs, subs)
+    sub_n = int((summary["Submitted"] == "Yes").sum())
+    c = st.columns(5)
+    c[0].metric("Branches", len(summary))
+    c[1].metric("Submitted", sub_n)
+    c[2].metric("Not submitted", len(summary) - sub_n)
+    c[3].metric("Confirmed", int((summary["HQ status"] == "Confirmed").sum()))
+    c[4].metric("Not matching Saify report", int((summary["Matches Saify report"] == "No").sum()))
+    st.dataframe(summary, hide_index=True)
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as w:
+        for name, df in (("Summary", summary), ("Detail by mode", detail), ("Balance under returns", bal)):
+            if df.empty and name != "Summary":
+                continue
+            df.to_excel(w, sheet_name=name, index=False)
+            for col in w.sheets[name].columns:
+                w.sheets[name].column_dimensions[col[0].column_letter].width = min(40, max(len(str(x.value or "")) for x in col) + 2)
+    kw = dict(file_name=f"Daily_report_{day}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    try:
+        st.download_button("Download Excel report", buf.getvalue(), on_click="ignore", **kw)
+    except TypeError:
+        st.download_button("Download Excel report", buf.getvalue(), **kw)
+    st.caption("Each branch's latest submission is shown and re-checked against the current POS reference. All submissions and files are kept permanently.")
+
+
+def hq_page():
+    if not S("hq_password"):
+        st.warning("No hq_password secret set. Using the default 'admin'. Change this before going live.")
+    if st.text_input("HQ password", type="password") != S("hq_password", "admin"):
+        return
+    t1, t2, t3, t4 = st.tabs(["Upload POS report", "Submissions", "Daily report", "Branches"])
+    with t1:
+        f = st.file_uploader("Detailed POS sales report (one day)", type="xlsx")
+        if f and st.button("Build reference"):
+            try:
+                date, ref = core.build_reference(f)
+            except Exception as e:
+                st.error(str(e))
+                return
+            rest(
+                "POST",
+                "ref",
+                {"on_conflict": "date,branch"},
+                [{"date": date, "branch": b, "data": d} for b, d in ref.items()],
+                "resolution=merge-duplicates",
+            )
+            keep = ",".join('"' + b.replace('"', "") + '"' for b in ref)
+            rest("DELETE", "ref", {"date": f"eq.{date}", "branch": f"not.in.({keep})"})
+            rest(
+                "POST",
+                "branches",
+                {"on_conflict": "branch"},
+                [{"branch": b, "pin": str(random.randint(1000, 9999)), "email": ""} for b in ref],
+                "resolution=ignore-duplicates",
+            )
+            st.success(f"Reference for {date} saved: {len(ref)} branches. Branches that re-submit will match against this.")
+            st.dataframe(pd.DataFrame(ref).T.round(2))
+    with t2:
+        rows = rest("GET", "subs", {"select": "id,branch,date,version,status,submitted_at", "order": "id.desc", "limit": "300"})
+        st.dataframe(pd.DataFrame(rows), hide_index=True)
+        sid = st.number_input("Open submission id", min_value=0, step=1)
+        r = rest("GET", "subs", {"select": "*", "id": f"eq.{int(sid)}"}) if sid else []
+        if r:
+            s = r[0]
+            st.subheader(f"{s['branch']} | {s['date']} | v{s['version']} | {s['status']}")
+            st.dataframe(pd.DataFrame(s["figures"]), hide_index=True)
+            if s["balances"]:
+                st.write("Balance under returns:")
+                st.dataframe(pd.DataFrame(s["balances"]), hide_index=True)
+            st.download_button(s["cb_name"], get_file(s["cashbook_path"]), file_name=s["cb_name"], key="cb")
+            st.download_button(s["wb_name"], get_file(s["workbook_path"]), file_name=s["wb_name"], key="wb")
+            note = st.text_input("Note to branch (required for a query)")
+            c1, c2 = st.columns(2)
+            for col, label in ((c1, "Confirmed"), (c2, "Queried")):
+                if col.button(label) and (label == "Confirmed" or note):
+                    done = rest(
+                        "PATCH",
+                        "subs",
+                        {"id": f"eq.{s['id']}", "status": f"eq.{s['status']}"},
+                        {"status": label, "hq_note": note, "decided_at": dt.datetime.now().isoformat()},
+                        "return=representation",
+                    )
+                    if not done:
+                        st.warning("Another HQ user has just updated this submission. Reload it to see their decision.")
+                        st.stop()
+                    em = rest("GET", "branches", {"select": "email", "branch": f"eq.{s['branch']}"})
+                    if em and em[0]["email"]:
+                        send_mail(em[0]["email"], f"{s['branch']} {s['date']} v{s['version']}: {label}", note or "Your report is okay.")
+                    st.success(f"Marked {label}.")
+                    st.rerun()
+    with t3:
+        day_report_ui()
+    with t4:
+        df = pd.DataFrame(rest("GET", "branches", {"select": "branch,pin,email", "order": "branch"}), columns=["branch", "pin", "email"])
+        ed = st.data_editor(df, hide_index=True, disabled=["branch"])
+        if st.button("Save branches"):
+            for _, r in ed.iterrows():
+                rest("PATCH", "branches", {"branch": f"eq.{r.branch}"}, {"pin": str(r.pin), "email": r.email or ""})
+            st.success("Saved.")
+
+
+def branch_page():
+    names = [r["branch"] for r in rest("GET", "branches", {"select": "branch", "order": "branch"})]
+    dates = sorted({r["date"] for r in rest("GET", "ref", {"select": "date", "order": "date.desc", "limit": "1000"})}, reverse=True)
+    if not names or not dates:
+        st.info("No reference uploaded by HQ yet.")
+        return
+    c1, c2, c3 = st.columns(3)
+    branch = c1.selectbox("Branch", names)
+    pin = c2.text_input("Branch PIN", type="password")
+    date = c3.selectbox("Report date", dates)
+    if pin != rest("GET", "branches", {"select": "pin", "branch": f"eq.{branch}"})[0]["pin"]:
+        st.info("Enter your branch PIN and press Enter to open the upload boxes." if not pin else "Incorrect PIN for this branch.")
+        return
+    for x in rest("GET", "subs", {"select": "version,status,hq_note", "branch": f"eq.{branch}", "date": f"eq.{date}", "order": "id"}):
+        st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
+    cbf = st.file_uploader("Cashbook", type="xlsx")
+    wbf = st.file_uploader("Workbook (detailed sales report)", type=["xlsx", "xls", "csv"])
+    if not cbf:
+        return
+    day = int(date[-2:])
+    try:
+        sheet, fday, fbranch, figures = core.parse_cashbook(cbf, day)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    if fday and fday != day:
+        st.error(f"Sheet '{sheet}' is dated day {fday}, but the report day is {day}.")
+        return
+    st.caption(f"Using sheet '{sheet}'")
+    if fbranch and fbranch != branch:
+        st.error(f"The cashbook is for {fbranch}, not {branch}.")
+        return
+    r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
+    if not r:
+        st.warning("Reference not available yet for this branch and date.")
+        return
+    ref = r[0]["data"]
+    over = [core.LABEL[m] for m in core.MODES if figures[m] - ref.get(m, 0) > core.TOL]
+    balances = []
+    if over:
+        st.info("Your figure is above the POS for: " + ", ".join(over) + ". Enter any balance under returns below.")
+        ed = st.data_editor(
+            pd.DataFrame(
+                {
+                    "Mode": pd.Series(dtype=str),
+                    "Amount": pd.Series(dtype=float),
+                    "Original invoice": pd.Series(dtype=str),
+                    "Replacement invoice": pd.Series(dtype=str),
+                    "Reason": pd.Series(dtype=str),
+                }
+            ),
+            num_rows="dynamic",
+            column_config={"Mode": st.column_config.SelectboxColumn(options=[core.LABEL[m] for m in core.MODES])},
+        )
+        rev = {v: k for k, v in core.LABEL.items()}
+        for _, x in ed.dropna(how="all").iterrows():
+            if not (
+                x["Mode"] in rev
+                and (x["Amount"] or 0) > 0
+                and all(str(x[c]).strip() not in ("", "nan", "None") for c in ["Original invoice", "Replacement invoice", "Reason"])
+            ):
+                st.error("Each balance row needs a mode, an amount above 0, both invoice numbers and a reason.")
+                return
+            balances.append(
+                {
+                    "mode": rev[x["Mode"]],
+                    "amount": float(x["Amount"]),
+                    "original": x["Original invoice"],
+                    "replacement": x["Replacement invoice"],
+                    "reason": x["Reason"],
+                }
+            )
+    table, errs, ok = core.compare(figures, ref, balances)
+    st.dataframe(table.style.format({c: "{:,.2f}" for c in table.columns if c not in ("Mode", "OK")}), hide_index=True)
+    for e in errs:
+        st.error(e)
+    if not ok:
+        st.error("Your report does not match the system. Submit is locked.")
+    sig = (branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2))
+    if st.session_state.get("snd_sig") != sig:
+        st.session_state["snd_sig"] = sig
+        play("match" if ok else "error")
+    if st.button("Submit", disabled=not (ok and wbf)):
+        old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
+        v = max([o["version"] for o in old], default=0) + 1
+        base = f"{safe(branch)}/{date}/v{v}"
+        put_file(f"{base}_cashbook_{safe(cbf.name)}", cbf.getvalue())
+        put_file(f"{base}_workbook_{safe(wbf.name)}", wbf.getvalue())
+        rest(
+            "POST",
+            "subs",
+            body={
+                "branch": branch,
+                "date": date,
+                "version": v,
+                "status": "Submitted",
+                "cashbook_path": f"{base}_cashbook_{safe(cbf.name)}",
+                "cb_name": cbf.name,
+                "workbook_path": f"{base}_workbook_{safe(wbf.name)}",
+                "wb_name": wbf.name,
+                "figures": table.to_dict("records"),
+                "balances": balances,
+            },
+        )
+        subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
+        body = "Please find attached today's sales report."
+        if balances:
+            body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
+        to = list(S("accounts_emails", []))
+        files = [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())]
+        if not to:
+            st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
+        if S("email_mode", "mailbox") == "portal":
+            bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
+            sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
+            st.success(f"Submitted (version {v}). " + ("Accounts notified." if sent else ""))
+            if not sent:
+                st.warning(msg)
+        else:
+            st.session_state["draft"] = {
+                "key": (branch, date),
+                "v": v,
+                "subject": subject,
+                "body": body,
+                "to": to,
+                "eml": build_eml(to, subject, body, files),
+                "names": [cbf.name, wbf.name],
+            }
+        play("success")
+    show_draft(branch, date)
+
+
+st.title("Daily Sales Report Portal")
+role = st.radio("I am", ["Branch", "HQ"], horizontal=True)
+try:
+    {"Branch": branch_page, "HQ": hq_page}[role]()
+except (RuntimeError, requests.RequestException) as e:
+    st.error(f"Could not reach Supabase: {e}")

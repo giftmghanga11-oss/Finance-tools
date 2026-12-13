@@ -76,10 +76,13 @@ if KEY.startswith("eyJ"):  # legacy JWT keys also need the Authorization header;
     HDR["Authorization"] = f"Bearer {KEY}"
 
 
-def rest(method, table, params=None, body=None, prefer=None):
-    h = {**HDR, "Content-Type": "application/json"}
-    if prefer:
-        h["Prefer"] = prefer
+URL = (S("supabase_url") or "").rstrip("/")
+KEY = S("supabase_key") or ""
+if not URL or not KEY:
+    st.error(
+        f"has_url={bool(URL)}, has_key={bool(KEY)}, keys={list(st.secrets.keys())}"
+    )
+    st.stop()
     r = requests.request(method, f"{URL}/rest/v1/{table}", headers=h, params=params, json=body, timeout=30)
     if not r.ok:
         raise RuntimeError(f"Supabase error {r.status_code}: {r.text[:300]}")

@@ -109,6 +109,21 @@ def get_file(path):
     return r.content
 
 
+def delete_files(paths):
+    clean = [p for p in paths if p]
+    if not clean:
+        return
+    try:
+        requests.delete(
+            f"{URL}/storage/v1/object/reports",
+            headers={**HDR, "Content-Type": "application/json"},
+            json={"prefixes": clean},
+            timeout=30,
+        )
+    except Exception:
+        pass
+
+
 def safe(name):
     return re.sub(r"[^A-Za-z0-9._-]", "_", name)
 
@@ -515,23 +530,23 @@ def workbooks_archive_ui():
         )
 
 
-def save_draft(branch, date, cbf, wbf, table, balances, ok):
+def save_draft(branch, date, cb_name, cb_bytes, wb_name, wb_bytes, table, balances, ok):
     """Keep what a branch has attached (not yet submitted) so HQ can see it. Never blocks the branch."""
     try:
         base = f"drafts/{safe(branch)}/{date}"
-        cb_path = f"{base}/cashbook_{safe(cbf.name)}"
-        put_file(cb_path, cbf.getvalue())
+        cb_path = f"{base}/cashbook_{safe(cb_name)}"
+        put_file(cb_path, cb_bytes)
         wb_path = None
-        if wbf:
-            wb_path = f"{base}/workbook_{safe(wbf.name)}"
-            put_file(wb_path, wbf.getvalue())
+        if wb_name and wb_bytes is not None:
+            wb_path = f"{base}/workbook_{safe(wb_name)}"
+            put_file(wb_path, wb_bytes)
         rest(
             "POST",
             "drafts",
             {"on_conflict": "branch,date"},
             [{
-                "branch": branch, "date": date, "cb_name": cbf.name, "cashbook_path": cb_path,
-                "wb_name": wbf.name if wbf else None, "workbook_path": wb_path,
+                "branch": branch, "date": date, "cb_name": cb_name, "cashbook_path": cb_path,
+                "wb_name": wb_name, "workbook_path": wb_path,
                 "figures": table.to_dict("records"), "balances": balances, "matches": bool(ok),
                 "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
             }],
@@ -539,6 +554,13 @@ def save_draft(branch, date, cbf, wbf, table, balances, ok):
         )
     except Exception:
         pass
+
+
+def remove_draft(branch, date, draft_row=None):
+    """Delete an unsubmitted draft record and any stored draft files for a branch & date."""
+    if draft_row:
+        delete_files([draft_row.get("cashbook_path"), draft_row.get("workbook_path")])
+    rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
 
 
 def hq_submit(d, table, balances, status, note, original):
@@ -738,8 +760,7 @@ def hq_page():
             st.success("Saved.")
 
 
-@st.fragment(run_every="15s")
-def branch_hq_banner(branch_name, report_date):
+def _render_hq_notices(branch_name, report_date):
     subs_rows = rest(
         "GET",
         "subs",
@@ -758,6 +779,179 @@ def branch_hq_banner(branch_name, report_date):
         st.info(msg)
 
 
+@st.fragment(run_every="15s")
+def branch_hq_banner(branch_name, report_date):
+    _render_hq_notices(branch_name, report_date)
+
+
+@st.fragment(run_every="15s")
+def branch_live_check_and_submit(branch, date, figures, balances, cb_name, cb_bytes, wb_name, wb_bytes):
+    """Re-fetches the current HQ reference every 15s so reference updates rematch automatically without refresh."""
+    r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
+    if not r:
+        st.warning("Reference not available yet for this branch and date.")
+        _render_hq_notices(branch, date)
+        return
+
+    ref = r[0]["data"]
+    table, errs, ok = core.compare(figures, ref, balances)
+    st.dataframe(table.style.format({c: "{:,.2f}" for c in table.columns if c not in ("Mode", "OK")}), hide_index=True)
+    for e in errs:
+        st.error(e)
+
+    bal_total = round(sum(b["amount"] for b in balances), 2)
+    sig = (branch, date, cb_name, len(cb_bytes), ok, bal_total)
+    if st.session_state.get("snd_sig") != sig:
+        st.session_state["snd_sig"] = sig
+        st.session_state.pop("draft", None)
+        play("match" if ok else "error")
+
+    dsig = (sig, wb_name, len(wb_bytes) if wb_bytes is not None else None)
+    if st.session_state.get("draft_sig") != dsig and st.session_state.get("submitted_sig") != sig:
+        st.session_state["draft_sig"] = dsig
+        save_draft(branch, date, cb_name, cb_bytes, wb_name, wb_bytes, table, balances, ok)
+
+    if not ok:
+        err_col, hq_col = st.columns(2, vertical_alignment="center")
+        with err_col:
+            st.error("Your report is incorrect, You cannot submit!")
+        with hq_col:
+            _render_hq_notices(branch, date)
+    else:
+        _render_hq_notices(branch, date)
+
+    pre = st.empty()
+    if ok and st.session_state.get("submitted_sig") != sig:
+        _old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
+        next_v = max([o["version"] for o in _old], default=0) + 1
+        if wb_name and wb_bytes is not None:
+            pre.success(f"Report verified: it matches the Saify report. Press Submit to save it as version {next_v}.")
+        else:
+            pre.warning("Report verified: it matches the Saify report, but the workbook is not attached. Attach the workbook to submit.")
+
+    has_wb = bool(wb_name and wb_bytes is not None)
+    if st.button("Submit", disabled=not (ok and has_wb), key=f"sub_btn_{branch}_{date}"):
+        pre.empty()
+        old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
+        v = max([o["version"] for o in old], default=0) + 1
+        base = f"{safe(branch)}/{date}/v{v}"
+        cb_path = f"{base}_cashbook_{safe(cb_name)}"
+        wb_path = f"{base}_workbook_{safe(wb_name)}"
+        put_file(cb_path, cb_bytes)
+        put_file(wb_path, wb_bytes)
+        rest(
+            "POST",
+            "subs",
+            body={
+                "branch": branch,
+                "date": date,
+                "version": v,
+                "status": "Submitted",
+                "cashbook_path": cb_path,
+                "cb_name": cb_name,
+                "workbook_path": wb_path,
+                "wb_name": wb_name,
+                "figures": table.to_dict("records"),
+                "balances": balances,
+            },
+        )
+        st.session_state["submitted_sig"] = sig
+        try:
+            rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
+        except RuntimeError:
+            pass
+        subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
+        body = "Please find attached today's sales report."
+        if balances:
+            body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
+        to = list(S("accounts_emails", []))
+        files = [(cb_name, cb_bytes), (wb_name, wb_bytes)]
+        if not to:
+            st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
+        if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
+            bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
+            sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
+            st.success(f"Report verified and saved (version {v}) and submitted successfully. " + ("Accounts notified by email." if sent else ""))
+            if not sent:
+                st.warning(msg)
+        else:  # default: a ready-to-send draft for the cashier's own Outlook
+            st.session_state["draft"] = {
+                "key": (branch, date),
+                "v": v,
+                "subject": subject,
+                "body": body,
+                "to": to,
+                "eml": build_eml(to, subject, body, files),
+                "names": [cb_name, wb_name],
+            }
+        play("success")
+
+    show_draft(branch, date)
+
+
+def branch_unsubmitted_drafts_ui(branch, selected_date):
+    """Show unsubmitted reports with attachments for this branch and let them remove/replace attachments."""
+    draft_cleared_msg = st.session_state.pop("draft_cleared_msg", None)
+    if draft_cleared_msg:
+        st.success(draft_cleared_msg)
+
+    try:
+        draft_rows = rest(
+            "GET",
+            "drafts",
+            {
+                "select": "*",
+                "branch": f"eq.{branch}",
+                "order": "updated_at.desc",
+                "limit": "100",
+            },
+        )
+    except RuntimeError:
+        draft_rows = []
+
+    if not draft_rows:
+        return None
+
+    with st.expander(f"Unsubmitted reports with attachments ({len(draft_rows)})", expanded=True):
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {
+                        "Date": r["date"],
+                        "Cashbook": r.get("cb_name") or "Not attached",
+                        "Workbook": r.get("wb_name") or "Not attached",
+                        "Matches Saify": "Yes" if r.get("matches") else "No",
+                        "Last updated": core._eat(r["updated_at"]) if r.get("updated_at") else "",
+                    }
+                    for r in draft_rows
+                ]
+            ),
+            hide_index=True,
+        )
+
+        by_date = {r["date"]: r for r in draft_rows if r.get("date")}
+        target_date = selected_date if selected_date in by_date else next(iter(by_date))
+        chosen = by_date[target_date]
+
+        c_info, c_act = st.columns([3, 1], vertical_alignment="center")
+        c_info.caption(
+            f"Draft for **{chosen['date']}** — Cashbook: **{chosen.get('cb_name') or 'None'}** | "
+            f"Workbook: **{chosen.get('wb_name') or 'None'}**"
+        )
+        if c_act.button("Remove attachments", key=f"rm_draft_{branch}_{chosen['date']}"):
+            remove_draft(branch, chosen["date"], chosen)
+            ver_key = f"up_ver_{branch}_{chosen['date']}"
+            st.session_state[ver_key] = st.session_state.get(ver_key, 0) + 1
+            for k in ("draft_sig", "snd_sig", "submitted_sig", "draft"):
+                st.session_state.pop(k, None)
+            st.session_state["draft_cleared_msg"] = (
+                f"Removed unsubmitted attachments for {branch} ({chosen['date']}). Attach new files below to retry."
+            )
+            st.rerun()
+
+    return by_date.get(selected_date)
+
+
 def branch_page():
     names = [r["branch"] for r in rest("GET", "branches", {"select": "branch", "order": "branch"})]
     dates = sorted({r["date"] for r in rest("GET", "ref", {"select": "date", "order": "date.desc", "limit": "1000"})}, reverse=True)
@@ -773,8 +967,12 @@ def branch_page():
         return
     for x in rest("GET", "subs", {"select": "version,status,hq_note", "branch": f"eq.{branch}", "date": f"eq.{date}", "order": "id"}):
         st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
-    cbf = st.file_uploader("Cashbook", type="xlsx")
-    wbf = st.file_uploader("Workbook (detailed sales report)", type=["xlsx", "xls", "csv"])
+
+    active_draft = branch_unsubmitted_drafts_ui(branch, date)
+
+    up_ver = st.session_state.get(f"up_ver_{branch}_{date}", 0)
+    cbf = st.file_uploader("Cashbook", type="xlsx", key=f"cb_up_{branch}_{date}_{up_ver}")
+    wbf = st.file_uploader("Workbook (detailed sales report)", type=["xlsx", "xls", "csv"], key=f"wb_up_{branch}_{date}_{up_ver}")
 
     # Notification 1: what has been attached
     if cbf and wbf:
@@ -783,6 +981,12 @@ def branch_page():
         st.warning(f"Cashbook attached ({cbf.name}). The workbook is not attached yet, and you need it to submit.")
     elif wbf:
         st.warning(f"Workbook attached ({wbf.name}). Attach the cashbook so your report can be checked.")
+    elif active_draft:
+        st.info(
+            f"Saved draft attachments for {date}: cashbook ({active_draft.get('cb_name') or 'none'}) "
+            f"and workbook ({active_draft.get('wb_name') or 'none'}). "
+            "Use 'Remove attachments' above or upload replacement files below."
+        )
     if not cbf:
         branch_hq_banner(branch, date)
         return
@@ -840,92 +1044,19 @@ def branch_page():
                     "reason": x["Reason"],
                 }
             )
-    table, errs, ok = core.compare(figures, ref, balances)
-    st.dataframe(table.style.format({c: "{:,.2f}" for c in table.columns if c not in ("Mode", "OK")}), hide_index=True)
-    for e in errs:
-        st.error(e)
-    if not ok:
-        err_col, hq_col = st.columns(2, vertical_alignment="center")
-        with err_col:
-            st.error("Your report is incorrect, You cannot submit!")
-        with hq_col:
-            branch_hq_banner(branch, date)
-    sig = (branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2))
-    if st.session_state.get("snd_sig") != sig:  # play once per upload or change, not on every refresh
-        st.session_state["snd_sig"] = sig
-        st.session_state.pop("draft", None)  # new upload or change: hide the previous submission message
-        play("match" if ok else "error")
 
-    dsig = (sig, wbf.name if wbf else None, wbf.size if wbf else None)
-    if st.session_state.get("draft_sig") != dsig and st.session_state.get("submitted_sig") != sig:
-        st.session_state["draft_sig"] = dsig  # save once per upload or change, so HQ can see what is attached
-        save_draft(branch, date, cbf, wbf, table, balances, ok)
-
-    # Notification 2: verified (shown until the report is submitted)
-    pre = st.empty()
-    if ok and st.session_state.get("submitted_sig") != sig:
-        _old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
-        next_v = max([o["version"] for o in _old], default=0) + 1
-        if wbf:
-            pre.success(f"Report verified: it matches the Saify report. Press Submit to save it as version {next_v}.")
-        else:
-            pre.warning("Report verified: it matches the Saify report, but the workbook is not attached. Attach the workbook to submit.")
-
-    if st.button("Submit", disabled=not (ok and wbf)):
-        pre.empty()
-        old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
-        v = max([o["version"] for o in old], default=0) + 1
-        base = f"{safe(branch)}/{date}/v{v}"
-        put_file(f"{base}_cashbook_{safe(cbf.name)}", cbf.getvalue())
-        put_file(f"{base}_workbook_{safe(wbf.name)}", wbf.getvalue())
-        rest(
-            "POST",
-            "subs",
-            body={
-                "branch": branch,
-                "date": date,
-                "version": v,
-                "status": "Submitted",
-                "cashbook_path": f"{base}_cashbook_{safe(cbf.name)}",
-                "cb_name": cbf.name,
-                "workbook_path": f"{base}_workbook_{safe(wbf.name)}",
-                "wb_name": wbf.name,
-                "figures": table.to_dict("records"),
-                "balances": balances,
-            },
-        )
-        st.session_state["submitted_sig"] = sig
-        try:
-            rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
-        except RuntimeError:
-            pass
-        subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
-        body = "Please find attached today's sales report."
-        if balances:
-            body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
-        to = list(S("accounts_emails", []))
-        files = [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())]
-        if not to:
-            st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
-        if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
-            bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
-            sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
-            st.success(f"Report verified and saved (version {v}) and submitted successfully. " + ("Accounts notified by email." if sent else ""))
-            if not sent:
-                st.warning(msg)
-        else:  # default: a ready-to-send draft for the cashier's own Outlook
-            st.session_state["draft"] = {
-                "key": (branch, date),
-                "v": v,
-                "subject": subject,
-                "body": body,
-                "to": to,
-                "eml": build_eml(to, subject, body, files),
-                "names": [cbf.name, wbf.name],
-            }
-        play("success")
-    # Notification 3: submitted
-    show_draft(branch, date)
+    cb_bytes = cbf.getvalue()
+    wb_bytes = wbf.getvalue() if wbf else None
+    branch_live_check_and_submit(
+        branch=branch,
+        date=date,
+        figures=figures,
+        balances=balances,
+        cb_name=cbf.name,
+        cb_bytes=cb_bytes,
+        wb_name=wbf.name if wbf else None,
+        wb_bytes=wb_bytes,
+    )
 
 
 st.title("Daily Sales Report Portal")

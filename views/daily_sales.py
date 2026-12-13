@@ -867,3 +867,60 @@ def branch_page():
         v = max([o["version"] for o in old], default=0) + 1
         base = f"{safe(branch)}/{date}/v{v}"
         put_file(f"{base}_cashbook_{safe(cbf.name)}", cbf.getvalue())
+        put_file(f"{base}_workbook_{safe(wbf.name)}", wbf.getvalue())
+        rest(
+            "POST",
+            "subs",
+            body={
+                "branch": branch,
+                "date": date,
+                "version": v,
+                "status": "Submitted",
+                "cashbook_path": f"{base}_cashbook_{safe(cbf.name)}",
+                "cb_name": cbf.name,
+                "workbook_path": f"{base}_workbook_{safe(wbf.name)}",
+                "wb_name": wbf.name,
+                "figures": table.to_dict("records"),
+                "balances": balances,
+            },
+        )
+        st.session_state["submitted_sig"] = sig
+        try:
+            rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
+        except RuntimeError:
+            pass
+        subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
+        body = "Please find attached today's sales report."
+        if balances:
+            body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
+        to = list(S("accounts_emails", []))
+        files = [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())]
+        if not to:
+            st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
+        if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
+            bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
+            sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
+            st.success(f"Report verified and saved (version {v}) and submitted successfully. " + ("Accounts notified by email." if sent else ""))
+            if not sent:
+                st.warning(msg)
+        else:  # default: a ready-to-send draft for the cashier's own Outlook
+            st.session_state["draft"] = {
+                "key": (branch, date),
+                "v": v,
+                "subject": subject,
+                "body": body,
+                "to": to,
+                "eml": build_eml(to, subject, body, files),
+                "names": [cbf.name, wbf.name],
+            }
+        play("success")
+    # Notification 3: submitted
+    show_draft(branch, date)
+
+
+st.title("Daily Sales Report Portal")
+role = st.radio("I am", ["Branch", "HQ"], horizontal=True)
+try:
+    {"Branch": branch_page, "HQ": hq_page}[role]()
+except (RuntimeError, requests.RequestException) as e:
+    st.error(f"Could not reach Supabase: {e}")

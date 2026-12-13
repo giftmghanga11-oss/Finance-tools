@@ -435,6 +435,81 @@ def day_report_ui():
     )
 
 
+def workbooks_archive_ui():
+    """Allow any HQ user to select any date, branch, and version to download saved workbooks/cashbooks."""
+    rows = rest(
+        "GET",
+        "subs",
+        {
+            "select": "id,branch,date,version,status,submitted_at,wb_name,workbook_path,cb_name,cashbook_path",
+            "order": "date.desc,id.desc",
+            "limit": "2000",
+        },
+    )
+    if not rows:
+        st.info("No branch workbooks have been uploaded yet.")
+        return
+
+    dates = sorted({r["date"] for r in rows if r.get("date")}, reverse=True)
+    c1, c2, c3 = st.columns(3)
+    sel_date = c1.selectbox("Report date", dates)
+
+    day_rows = [r for r in rows if r.get("date") == sel_date]
+    branches = sorted({r["branch"] for r in day_rows if r.get("branch")})
+    sel_branch = c2.selectbox("Branch", branches)
+
+    branch_rows = sorted(
+        [r for r in day_rows if r.get("branch") == sel_branch],
+        key=lambda x: int(x.get("version") or 0),
+        reverse=True,
+    )
+    version_labels = {
+        f"v{r['version']} — {r.get('status', '')} ({str(r.get('submitted_at') or '')[:16]})": r
+        for r in branch_rows
+    }
+    sel_ver_label = c3.selectbox("Version", list(version_labels.keys()))
+    chosen = version_labels[sel_ver_label]
+
+    st.caption(f"All uploads for **{sel_branch}** on **{sel_date}**:")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "ID": r["id"],
+                    "Version": r["version"],
+                    "Status": r.get("status"),
+                    "Submitted at": str(r.get("submitted_at") or "")[:19],
+                    "Workbook": r.get("wb_name"),
+                    "Cashbook": r.get("cb_name"),
+                }
+                for r in branch_rows
+            ]
+        ),
+        hide_index=True,
+    )
+
+    col_wb, col_cb = st.columns(2)
+    if chosen.get("workbook_path") and chosen.get("wb_name"):
+        wb_bytes = get_file(chosen["workbook_path"])
+        col_wb.download_button(
+            f"Download Workbook ({chosen['wb_name']})",
+            wb_bytes,
+            file_name=chosen["wb_name"],
+            key=f"arch_wb_{chosen['id']}",
+        )
+    else:
+        col_wb.warning("No workbook file path recorded for this submission.")
+
+    if chosen.get("cashbook_path") and chosen.get("cb_name"):
+        cb_bytes = get_file(chosen["cashbook_path"])
+        col_cb.download_button(
+            f"Download Cashbook ({chosen['cb_name']})",
+            cb_bytes,
+            file_name=chosen["cb_name"],
+            key=f"arch_cb_{chosen['id']}",
+        )
+
+
 def hq_page():
     hq_pwd = get_hq_password()
     if not hq_pwd:
@@ -442,7 +517,7 @@ def hq_page():
         return
     if st.text_input("HQ password", type="password") != hq_pwd:
         return
-    t1, t2, t3, t4 = st.tabs(["Upload POS report", "Submissions", "Daily report", "Branches"])
+    t1, t2, t3, t4, t5 = st.tabs(["Upload POS report", "Submissions", "Daily report", "Workbooks", "Branches"])
     with t1:
         f = st.file_uploader("Detailed POS sales report (one day)", type="xlsx")
         if f and st.button("Build reference"):
@@ -505,6 +580,8 @@ def hq_page():
     with t3:
         day_report_ui()
     with t4:
+        workbooks_archive_ui()
+    with t5:
         df = pd.DataFrame(rest("GET", "branches", {"select": "branch,pin,email", "order": "branch"}), columns=["branch", "pin", "email"])
         ed = st.data_editor(df, hide_index=True, disabled=["branch"])
         if st.button("Save branches"):

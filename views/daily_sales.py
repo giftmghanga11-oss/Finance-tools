@@ -1,8 +1,14 @@
-import base64, io, json, random, re, smtplib, datetime as dt
-from pathlib import Path
+import base64
+import datetime as dt
 from email.message import EmailMessage
 from email.utils import formataddr
+import io
+from pathlib import Path
+import random
+import re
+import smtplib
 from urllib.parse import quote
+
 import pandas as pd
 import requests
 import streamlit as st
@@ -11,7 +17,10 @@ import core
 
 ROOT = Path(__file__).resolve().parent.parent
 
-st.html("<style>[data-testid='stElementContainer']:has(iframe[height='0']) {height: 0; min-height: 0; margin: 0; overflow: hidden;}</style>")
+st.html(
+    "<style>[data-testid='stElementContainer']:has(iframe[height='0']) "
+    "{height: 0; min-height: 0; margin: 0; overflow: hidden;}</style>"
+)
 if not hasattr(core, "day_report"):
     st.error("core.py in the root folder is out of date. Replace it with the newest core.py and restart.")
     st.stop()
@@ -25,7 +34,7 @@ def S(key, default=None):
 
 
 try:
-    list(st.secrets.keys())
+    list(st.secrets.keys())  # forces the file to load so a typo in it is reported, not hidden
 except FileNotFoundError:
     pass
 except Exception as e:
@@ -36,8 +45,9 @@ URL, KEY = (S("supabase_url") or "").rstrip("/"), S("supabase_key") or ""
 if not URL or not KEY:
     st.error("Add supabase_url and supabase_key to .streamlit/secrets.toml (or Streamlit Cloud Secrets), then restart.")
     st.stop()
+
 HDR = {"apikey": KEY}
-if KEY.startswith("eyJ"):
+if KEY.startswith("eyJ"):  # legacy JWT keys also need the Authorization header; sb_secret_ keys do not
     HDR["Authorization"] = f"Bearer {KEY}"
 
 
@@ -49,6 +59,12 @@ def rest(method, table, params=None, body=None, prefer=None):
     if not r.ok:
         raise RuntimeError(f"Supabase error {r.status_code}: {r.text[:300]}")
     return r.json() if r.text else []
+
+
+@st.cache_data(ttl=60)
+def get_hq_password():
+    rows = rest("GET", "app_config", {"select": "value", "key": "eq.hq_password", "limit": "1"})
+    return rows[0]["value"] if rows else ""
 
 
 def put_file(path, data):
@@ -89,7 +105,7 @@ def send_mail(to, subject, body, files=(), reply_to=None, cc=None, sender_name=N
         port = int(S("smtp_port", 465))
         with (smtplib.SMTP_SSL(S("smtp_host"), port, timeout=30) if port == 465 else smtplib.SMTP(S("smtp_host"), port, timeout=30)) as s:
             if port != 465:
-                s.starttls()
+                s.starttls()  # port 587 (Microsoft 365, many company mailboxes)
             s.login(S("smtp_user"), S("smtp_password"))
             s.send_message(msg)
         return True, ""
@@ -112,7 +128,10 @@ def play(kind):
     if not data:
         return
     b64 = base64.b64encode(data).decode()
-    components.html(f"<script>new Audio('data:audio/mpeg;base64,{b64}').play().catch(function(){{}});</script>", height=0)
+    components.html(
+        f"<script>new Audio('data:audio/mpeg;base64,{b64}').play().catch(function(){{}});</script>",
+        height=0,
+    )
 
 
 def build_eml(to, subject, body, files):
@@ -173,19 +192,26 @@ def day_report_ui():
                 continue
             df.to_excel(w, sheet_name=name, index=False)
             for col in w.sheets[name].columns:
-                w.sheets[name].column_dimensions[col[0].column_letter].width = min(40, max(len(str(x.value or "")) for x in col) + 2)
+                w.sheets[name].column_dimensions[col[0].column_letter].width = min(
+                    40, max(len(str(x.value or "")) for x in col) + 2
+                )
     kw = dict(file_name=f"Daily_report_{day}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     try:
         st.download_button("Download Excel report", buf.getvalue(), on_click="ignore", **kw)
     except TypeError:
         st.download_button("Download Excel report", buf.getvalue(), **kw)
-    st.caption("Each branch's latest submission is shown and re-checked against the current POS reference. All submissions and files are kept permanently.")
+    st.caption(
+        "Each branch's latest submission is shown and re-checked against the current POS reference. "
+        "All submissions and files are kept permanently."
+    )
 
 
 def hq_page():
-    if not S("hq_password"):
-        st.warning("No hq_password secret set. Using the default 'admin'. Change this before going live.")
-    if st.text_input("HQ password", type="password") != S("hq_password", "admin"):
+    hq_pwd = get_hq_password()
+    if not hq_pwd:
+        st.error("HQ password not found in Supabase (app_config).")
+        return
+    if st.text_input("HQ password", type="password") != hq_pwd:
         return
     t1, t2, t3, t4 = st.tabs(["Upload POS report", "Submissions", "Daily report", "Branches"])
     with t1:
@@ -204,7 +230,7 @@ def hq_page():
                 "resolution=merge-duplicates",
             )
             keep = ",".join('"' + b.replace('"', "") + '"' for b in ref)
-            rest("DELETE", "ref", {"date": f"eq.{date}", "branch": f"not.in.({keep})"})
+            rest("DELETE", "ref", {"date": f"eq.{date}", "branch": f"not.in.({keep})"})  # drop branches no longer in the report
             rest(
                 "POST",
                 "branches",
@@ -337,7 +363,7 @@ def branch_page():
     if not ok:
         st.error("Your report does not match the system. Submit is locked.")
     sig = (branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2))
-    if st.session_state.get("snd_sig") != sig:
+    if st.session_state.get("snd_sig") != sig:  # play once per upload or change, not on every refresh
         st.session_state["snd_sig"] = sig
         play("match" if ok else "error")
     if st.button("Submit", disabled=not (ok and wbf)):
@@ -370,13 +396,13 @@ def branch_page():
         files = [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())]
         if not to:
             st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
-        if S("email_mode", "mailbox") == "portal":
+        if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
             bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
             sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
             st.success(f"Submitted (version {v}). " + ("Accounts notified." if sent else ""))
             if not sent:
                 st.warning(msg)
-        else:
+        else:  # default: a ready-to-send draft for the cashier's own Outlook
             st.session_state["draft"] = {
                 "key": (branch, date),
                 "v": v,

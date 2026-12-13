@@ -738,8 +738,8 @@ def hq_page():
             st.success("Saved.")
 
 
-@st.fragment(run_every="30s")
-def branch_hq_notices(branch_name, report_date):
+@st.fragment(run_every="15s")
+def branch_hq_banner(branch_name, report_date):
     subs_rows = rest(
         "GET",
         "subs",
@@ -750,13 +750,12 @@ def branch_hq_notices(branch_name, report_date):
             "order": "id",
         },
     )
-    for x in subs_rows:
-        st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
-        if x.get("submitted_by") == "HQ":
-            msg = f"HQ adjusted and submitted your report as version {x['version']} ({x['status']})."
-            if x.get("hq_note"):
-                msg += f" Note: {x['hq_note']}"
-            st.info(msg)
+    hq_rows = [x for x in subs_rows if x.get("submitted_by") == "HQ"]
+    for x in hq_rows:
+        msg = f"HQ adjusted and submitted your report as version {x['version']} ({x['status']})."
+        if x.get("hq_note"):
+            msg += f" Note: {x['hq_note']}"
+        st.info(msg)
 
 
 def branch_page():
@@ -772,7 +771,8 @@ def branch_page():
     if pin != rest("GET", "branches", {"select": "pin", "branch": f"eq.{branch}"})[0]["pin"]:
         st.info("Enter your branch PIN and press Enter to open the upload boxes." if not pin else "Incorrect PIN for this branch.")
         return
-    branch_hq_notices(branch, date)
+    for x in rest("GET", "subs", {"select": "version,status,hq_note", "branch": f"eq.{branch}", "date": f"eq.{date}", "order": "id"}):
+        st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
     cbf = st.file_uploader("Cashbook", type="xlsx")
     wbf = st.file_uploader("Workbook (detailed sales report)", type=["xlsx", "xls", "csv"])
 
@@ -783,149 +783,4 @@ def branch_page():
         st.warning(f"Cashbook attached ({cbf.name}). The workbook is not attached yet, and you need it to submit.")
     elif wbf:
         st.warning(f"Workbook attached ({wbf.name}). Attach the cashbook so your report can be checked.")
-    if not cbf:
-        return
-
-    day = int(date[-2:])
-    try:
-        sheet, fday, fbranch, figures = core.parse_cashbook(cbf, day)
-    except ValueError as e:
-        st.error(str(e))
-        return
-    if fday and fday != day:
-        st.error(f"Sheet '{sheet}' is dated day {fday}, but the report day is {day}.")
-        return
-    st.caption(f"Using sheet '{sheet}'")
-    if fbranch and fbranch != branch:
-        st.error(f"The cashbook is for {fbranch}, not {branch}.")
-        return
-    r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
-    if not r:
-        st.warning("Reference not available yet for this branch and date.")
-        return
-    ref = r[0]["data"]
-    over = [core.LABEL[m] for m in core.MODES if figures[m] - ref.get(m, 0) > core.TOL]
-    balances = []
-    if over:
-        st.info("Your figure is above the POS for: " + ", ".join(over) + ". Enter any balance under returns below if any")
-        ed = st.data_editor(
-            pd.DataFrame(
-                {
-                    "Mode": pd.Series(dtype=str),
-                    "Amount": pd.Series(dtype=float),
-                    "Original invoice": pd.Series(dtype=str),
-                    "Replacement invoice": pd.Series(dtype=str),
-                    "Reason": pd.Series(dtype=str),
-                }
-            ),
-            num_rows="dynamic",
-            column_config={"Mode": st.column_config.SelectboxColumn(options=[core.LABEL[m] for m in core.MODES])},
-        )
-        rev = {v: k for k, v in core.LABEL.items()}
-        for _, x in ed.dropna(how="all").iterrows():
-            if not (
-                x["Mode"] in rev
-                and (x["Amount"] or 0) > 0
-                and all(str(x[c]).strip() not in ("", "nan", "None") for c in ["Original invoice", "Replacement invoice", "Reason"])
-            ):
-                st.error("Each balance row needs a mode, an amount above 0, both invoice numbers and a reason.")
-                return
-            balances.append(
-                {
-                    "mode": rev[x["Mode"]],
-                    "amount": float(x["Amount"]),
-                    "original": x["Original invoice"],
-                    "replacement": x["Replacement invoice"],
-                    "reason": x["Reason"],
-                }
-            )
-    table, errs, ok = core.compare(figures, ref, balances)
-    st.dataframe(table.style.format({c: "{:,.2f}" for c in table.columns if c not in ("Mode", "OK")}), hide_index=True)
-    for e in errs:
-        st.error(e)
-    if not ok:
-        st.error("Your report is incorrect, You cannot submit!")
-    sig = (branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2))
-    if st.session_state.get("snd_sig") != sig:  # play once per upload or change, not on every refresh
-        st.session_state["snd_sig"] = sig
-        st.session_state.pop("draft", None)  # new upload or change: hide the previous submission message
-        play("match" if ok else "error")
-
-    dsig = (sig, wbf.name if wbf else None, wbf.size if wbf else None)
-    if st.session_state.get("draft_sig") != dsig and st.session_state.get("submitted_sig") != sig:
-        st.session_state["draft_sig"] = dsig  # save once per upload or change, so HQ can see what is attached
-        save_draft(branch, date, cbf, wbf, table, balances, ok)
-
-    # Notification 2: verified (shown until the report is submitted)
-    pre = st.empty()
-    if ok and st.session_state.get("submitted_sig") != sig:
-        _old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
-        next_v = max([o["version"] for o in _old], default=0) + 1
-        if wbf:
-            pre.success(f"Report verified: it matches the Saify report. Press Submit to save it as version {next_v}.")
-        else:
-            pre.warning("Report verified: it matches the Saify report, but the workbook is not attached. Attach the workbook to submit.")
-
-    if st.button("Submit", disabled=not (ok and wbf)):
-        pre.empty()
-        old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
-        v = max([o["version"] for o in old], default=0) + 1
-        base = f"{safe(branch)}/{date}/v{v}"
-        put_file(f"{base}_cashbook_{safe(cbf.name)}", cbf.getvalue())
-        put_file(f"{base}_workbook_{safe(wbf.name)}", wbf.getvalue())
-        rest(
-            "POST",
-            "subs",
-            body={
-                "branch": branch,
-                "date": date,
-                "version": v,
-                "status": "Submitted",
-                "cashbook_path": f"{base}_cashbook_{safe(cbf.name)}",
-                "cb_name": cbf.name,
-                "workbook_path": f"{base}_workbook_{safe(wbf.name)}",
-                "wb_name": wbf.name,
-                "figures": table.to_dict("records"),
-                "balances": balances,
-            },
-        )
-        st.session_state["submitted_sig"] = sig
-        try:
-            rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
-        except RuntimeError:
-            pass
-        subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
-        body = "Please find attached today's sales report."
-        if balances:
-            body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
-        to = list(S("accounts_emails", []))
-        files = [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())]
-        if not to:
-            st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
-        if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
-            bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
-            sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
-            st.success(f"Report verified and saved (version {v}) and submitted successfully. " + ("Accounts notified by email." if sent else ""))
-            if not sent:
-                st.warning(msg)
-        else:  # default: a ready-to-send draft for the cashier's own Outlook
-            st.session_state["draft"] = {
-                "key": (branch, date),
-                "v": v,
-                "subject": subject,
-                "body": body,
-                "to": to,
-                "eml": build_eml(to, subject, body, files),
-                "names": [cbf.name, wbf.name],
-            }
-        play("success")
-    # Notification 3: submitted
-    show_draft(branch, date)
-
-
-st.title("Daily Sales Report Portal")
-role = st.radio("I am", ["Branch", "HQ"], horizontal=True)
-try:
-    {"Branch": branch_page, "HQ": hq_page}[role]()
-except (RuntimeError, requests.RequestException) as e:
-    st.error(f"Could not reach Supabase: {e}")
+    if not cbf

@@ -738,7 +738,7 @@ def hq_page():
             st.success("Saved.")
 
 
-@st.fragment(run_every="15s")
+@st.fragment(run_every="30s")
 def branch_hq_notices(branch_name, report_date):
     subs_rows = rest(
         "GET",

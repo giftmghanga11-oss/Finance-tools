@@ -176,8 +176,8 @@ def show_draft(branch, date):
         return
     st.success(f"Report verified and saved (version {d['v']}) and submitted successfully.")
     st.info(
-        "Your report is saved and visible to HQ.  "
-        "."
+        "Your report is saved and visible to HQ. Now send the email below "
+        "so accounts also receive the two files by mail."
     )
     kw = dict(file_name=safe(f"{branch}_{date}_v{d['v']}") + ".eml", mime="message/rfc822")
     try:
@@ -515,6 +515,142 @@ def workbooks_archive_ui():
         )
 
 
+def save_draft(branch, date, cbf, wbf, table, balances, ok):
+    """Keep what a branch has attached (not yet submitted) so HQ can see it. Never blocks the branch."""
+    try:
+        base = f"drafts/{safe(branch)}/{date}"
+        cb_path = f"{base}/cashbook_{safe(cbf.name)}"
+        put_file(cb_path, cbf.getvalue())
+        wb_path = None
+        if wbf:
+            wb_path = f"{base}/workbook_{safe(wbf.name)}"
+            put_file(wb_path, wbf.getvalue())
+        rest(
+            "POST",
+            "drafts",
+            {"on_conflict": "branch,date"},
+            [{
+                "branch": branch, "date": date, "cb_name": cbf.name, "cashbook_path": cb_path,
+                "wb_name": wbf.name if wbf else None, "workbook_path": wb_path,
+                "figures": table.to_dict("records"), "balances": balances, "matches": bool(ok),
+                "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+            }],
+            "resolution=merge-duplicates",
+        )
+    except Exception:
+        pass
+
+
+def hq_submit(d, table, balances, status, note, original):
+    """HQ submits an attached report on the branch's behalf. Returns the version, or None if it was already submitted."""
+    still = rest("GET", "drafts", {"select": "branch", "branch": f"eq.{d['branch']}", "date": f"eq.{d['date']}"})
+    if not still:
+        return None
+    old = rest("GET", "subs", {"select": "version", "branch": f"eq.{d['branch']}", "date": f"eq.{d['date']}"})
+    v = max([o["version"] for o in old], default=0) + 1
+    rest(
+        "POST",
+        "subs",
+        body={
+            "branch": d["branch"], "date": d["date"], "version": v, "status": status,
+            "cashbook_path": d["cashbook_path"], "cb_name": d["cb_name"],
+            "workbook_path": d["workbook_path"], "wb_name": d["wb_name"],
+            "figures": table.to_dict("records"), "balances": balances, "hq_note": note,
+            "submitted_by": "HQ", "original_figures": original,
+        },
+    )
+    rest("DELETE", "drafts", {"branch": f"eq.{d['branch']}", "date": f"eq.{d['date']}"})
+    return v
+
+
+def pending_ui():
+    """HQ view of reports a branch has attached but not submitted: submit for the branch, or adjust and submit."""
+    flash = st.session_state.pop("pending_flash", None)
+    if flash:
+        st.success(flash)
+    try:
+        rows = rest("GET", "drafts", {"select": "*", "order": "updated_at.desc", "limit": "500"})
+    except RuntimeError as e:
+        st.error(f"Could not read attached reports. Have you run the new SQL in Supabase? ({e})")
+        return
+    if not rows:
+        st.info("No attached reports are waiting. Everything a branch attached has been submitted.")
+        return
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Branch": r["branch"], "Date": r["date"], "Cashbook": r["cb_name"],
+                    "Workbook": r["wb_name"] or "Not attached",
+                    "Matches Saify report": "Yes" if r.get("matches") else "No",
+                    "Last attached": core._eat(r["updated_at"]),
+                }
+                for r in rows
+            ]
+        ),
+        hide_index=True,
+    )
+    labels = {f"{r['branch']} | {r['date']}": r for r in rows}
+    d = labels[st.selectbox("Open an attached report", list(labels))]
+    key = f"{d['branch']}_{d['date']}"
+    rr = rest("GET", "ref", {"select": "data", "date": f"eq.{d['date']}", "branch": f"eq.{d['branch']}"})
+    if not rr:
+        st.warning("There is no Saify reference for this branch and date, so the report cannot be checked or submitted.")
+        return
+    ref = rr[0]["data"]
+    rev = {v: k for k, v in core.LABEL.items()}
+    base_figs = {rev[x["Mode"]]: float(x["Branch"]) for x in d["figures"]}
+    base_figs = {m: base_figs.get(m, 0.0) for m in core.MODES}
+    balances = d.get("balances") or []
+    has_wb = bool(d.get("workbook_path"))
+    table, errs, ok = core.compare(base_figs, ref, balances)
+    fmt = {c: "{:,.2f}" for c in table.columns if c not in ("Mode", "OK")}
+
+    st.subheader(f"{d['branch']} | {d['date']}")
+    st.dataframe(table.style.format(fmt), hide_index=True)
+    for e in errs:
+        st.error(e)
+    if balances:
+        st.write("Balance under returns entered by the branch:")
+        st.dataframe(pd.DataFrame(balances), hide_index=True)
+    c1, c2 = st.columns(2)
+    c1.download_button(f"Cashbook ({d['cb_name']})", get_file(d["cashbook_path"]), file_name=d["cb_name"], key=f"pcb_{key}")
+    if has_wb:
+        c2.download_button(f"Workbook ({d['wb_name']})", get_file(d["workbook_path"]), file_name=d["wb_name"], key=f"pwb_{key}")
+    else:
+        c2.warning("The branch has not attached the workbook yet, so it cannot be submitted.")
+
+    st.write("**Option 1: submit it as it is**")
+    if not ok:
+        st.caption("This report does not match the Saify report, so it cannot be submitted as it is. Adjust it below.")
+    if st.button("Submit for branch", disabled=not (ok and has_wb), key=f"hqsub_{key}"):
+        v = hq_submit(d, table, balances, "Submitted by HQ", "Submitted by HQ on behalf of the branch.", None)
+        st.session_state["pending_flash"] = (
+            f"{d['branch']} {d['date']} submitted by HQ as version {v}." if v else "This report was already submitted."
+        )
+        st.rerun()
+
+    with st.expander("Option 2: adjust the figures, then submit", expanded=not ok):
+        ed = st.data_editor(
+            pd.DataFrame({"Mode": [core.LABEL[m] for m in core.MODES], "Branch figure": [base_figs[m] for m in core.MODES]}),
+            hide_index=True, disabled=["Mode"], key=f"adj_{key}",
+        )
+        adj = {rev[x["Mode"]]: float(x["Branch figure"] or 0) for _, x in ed.iterrows()}
+        reason = st.text_input("Reason for the adjustment (required)", key=f"why_{key}")
+        adj_table, adj_errs, adj_ok = core.compare(adj, ref, balances)
+        st.dataframe(adj_table.style.format(fmt), hide_index=True)
+        for e in adj_errs:
+            st.error(e)
+        if not adj_ok:
+            st.caption("After your changes the report still does not match the Saify report.")
+        if st.button("Adjust and submit", disabled=not (adj_ok and has_wb and reason.strip()), key=f"hqadj_{key}"):
+            v = hq_submit(d, adj_table, balances, "Submitted by HQ (adjusted)", f"HQ adjustment: {reason.strip()}", d["figures"])
+            st.session_state["pending_flash"] = (
+                f"{d['branch']} {d['date']} adjusted and submitted by HQ as version {v}." if v else "This report was already submitted."
+            )
+            st.rerun()
+
+
 def hq_page():
     hq_pwd = get_hq_password()
     if not hq_pwd:
@@ -522,7 +658,7 @@ def hq_page():
         return
     if st.text_input("HQ password", type="password") != hq_pwd:
         return
-    t1, t2, t3, t4, t5 = st.tabs(["Upload POS report", "Submissions", "Daily report", "Workbooks", "Branches"])
+    t1, tp, t2, t3, t4, t5 = st.tabs(["Upload POS report", "Not submitted", "Submissions", "Daily report", "Workbooks", "Branches"])
     with t1:
         f = st.file_uploader("Detailed POS sales report (one day)", type="xlsx")
         if f and st.button("Build reference"):
@@ -549,6 +685,8 @@ def hq_page():
             )
             st.success(f"Reference for {date} saved: {len(ref)} branches. Branches that re-submit will match against this.")
             st.dataframe(pd.DataFrame(ref).T.round(2))
+    with tp:
+        pending_ui()
     with t2:
         rows = rest("GET", "subs", {"select": "id,branch,date,version,status,submitted_at", "order": "id.desc", "limit": "300"})
         st.dataframe(pd.DataFrame(rows), hide_index=True)
@@ -557,7 +695,12 @@ def hq_page():
         if r:
             s = r[0]
             st.subheader(f"{s['branch']} | {s['date']} | v{s['version']} | {s['status']}")
+            if s.get("submitted_by") == "HQ":
+                st.caption("Submitted by HQ on behalf of the branch.")
             st.dataframe(pd.DataFrame(s["figures"]), hide_index=True)
+            if s.get("original_figures"):
+                st.write("Figures the branch attached before HQ adjusted them:")
+                st.dataframe(pd.DataFrame(s["original_figures"]), hide_index=True)
             if s["balances"]:
                 st.write("Balance under returns:")
                 st.dataframe(pd.DataFrame(s["balances"]), hide_index=True)
@@ -688,6 +831,11 @@ def branch_page():
         st.session_state.pop("draft", None)  # new upload or change: hide the previous submission message
         play("match" if ok else "error")
 
+    dsig = (sig, wbf.name if wbf else None, wbf.size if wbf else None)
+    if st.session_state.get("draft_sig") != dsig and st.session_state.get("submitted_sig") != sig:
+        st.session_state["draft_sig"] = dsig  # save once per upload or change, so HQ can see what is attached
+        save_draft(branch, date, cbf, wbf, table, balances, ok)
+
     # Notification 2: verified (shown until the report is submitted)
     pre = st.empty()
     if ok and st.session_state.get("submitted_sig") != sig:
@@ -722,6 +870,10 @@ def branch_page():
             },
         )
         st.session_state["submitted_sig"] = sig
+        try:
+            rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
+        except RuntimeError:
+            pass
         subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
         body = "Please find attached today's sales report."
         if balances:

@@ -563,6 +563,63 @@ def remove_draft(branch, date, draft_row=None):
     rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
 
 
+def _finalize_branch_submission(branch, date, cb_name, cb_bytes, wb_name, wb_bytes, table, balances, sig):
+    """Persist files & submission row to Supabase, clear draft, and prepare email/draft notification."""
+    old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
+    v = max([o["version"] for o in old], default=0) + 1
+    base = f"{safe(branch)}/{date}/v{v}"
+    cb_path = f"{base}_cashbook_{safe(cb_name)}"
+    wb_path = f"{base}_workbook_{safe(wb_name)}"
+    put_file(cb_path, cb_bytes)
+    put_file(wb_path, wb_bytes)
+    rest(
+        "POST",
+        "subs",
+        body={
+            "branch": branch,
+            "date": date,
+            "version": v,
+            "status": "Submitted",
+            "cashbook_path": cb_path,
+            "cb_name": cb_name,
+            "workbook_path": wb_path,
+            "wb_name": wb_name,
+            "figures": table.to_dict("records"),
+            "balances": balances,
+        },
+    )
+    st.session_state["submitted_sig"] = sig
+    try:
+        rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
+    except RuntimeError:
+        pass
+    subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
+    body = "Please find attached today's sales report."
+    if balances:
+        body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
+    to = list(S("accounts_emails", []))
+    files = [(cb_name, cb_bytes), (wb_name, wb_bytes)]
+    if not to:
+        st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
+    if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
+        bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
+        sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
+        st.success(f"Report verified and saved (version {v}) and submitted successfully. " + ("Accounts notified by email." if sent else ""))
+        if not sent:
+            st.warning(msg)
+    else:  # default: a ready-to-send draft for the cashier's own Outlook
+        st.session_state["draft"] = {
+            "key": (branch, date),
+            "v": v,
+            "subject": subject,
+            "body": body,
+            "to": to,
+            "eml": build_eml(to, subject, body, files),
+            "names": [cb_name, wb_name],
+        }
+    play("success")
+
+
 def hq_submit(d, table, balances, status, note, original):
     """HQ submits an attached report on the branch's behalf. Returns the version, or None if it was already submitted."""
     still = rest("GET", "drafts", {"select": "branch", "branch": f"eq.{d['branch']}", "date": f"eq.{d['date']}"})
@@ -832,65 +889,51 @@ def branch_live_check_and_submit(branch, date, figures, balances, cb_name, cb_by
     has_wb = bool(wb_name and wb_bytes is not None)
     if st.button("Submit", disabled=not (ok and has_wb), key=f"sub_btn_{branch}_{date}"):
         pre.empty()
-        old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
-        v = max([o["version"] for o in old], default=0) + 1
-        base = f"{safe(branch)}/{date}/v{v}"
-        cb_path = f"{base}_cashbook_{safe(cb_name)}"
-        wb_path = f"{base}_workbook_{safe(wb_name)}"
-        put_file(cb_path, cb_bytes)
-        put_file(wb_path, wb_bytes)
-        rest(
-            "POST",
-            "subs",
-            body={
-                "branch": branch,
-                "date": date,
-                "version": v,
-                "status": "Submitted",
-                "cashbook_path": cb_path,
-                "cb_name": cb_name,
-                "workbook_path": wb_path,
-                "wb_name": wb_name,
-                "figures": table.to_dict("records"),
-                "balances": balances,
-            },
-        )
-        st.session_state["submitted_sig"] = sig
-        try:
-            rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
-        except RuntimeError:
-            pass
-        subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
-        body = "Please find attached today's sales report."
-        if balances:
-            body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
-        to = list(S("accounts_emails", []))
-        files = [(cb_name, cb_bytes), (wb_name, wb_bytes)]
-        if not to:
-            st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
-        if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
-            bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
-            sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
-            st.success(f"Report verified and saved (version {v}) and submitted successfully. " + ("Accounts notified by email." if sent else ""))
-            if not sent:
-                st.warning(msg)
-        else:  # default: a ready-to-send draft for the cashier's own Outlook
-            st.session_state["draft"] = {
-                "key": (branch, date),
-                "v": v,
-                "subject": subject,
-                "body": body,
-                "to": to,
-                "eml": build_eml(to, subject, body, files),
-                "names": [cb_name, wb_name],
-            }
-        play("success")
+        _finalize_branch_submission(branch, date, cb_name, cb_bytes, wb_name, wb_bytes, table, balances, sig)
 
     show_draft(branch, date)
 
 
+def _draft_can_submit_now(branch, date, draft_row):
+    """Check whether a saved draft matches current reference and has a workbook ready to submit."""
+    if not draft_row.get("cashbook_path") or not draft_row.get("cb_name"):
+        return False, "Missing saved cashbook.", None, []
+    if not draft_row.get("workbook_path") or not draft_row.get("wb_name"):
+        return False, "Missing saved workbook.", None, []
+    rr = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
+    if not rr:
+        return False, "No reference uploaded yet.", None, []
+    rev = {v: k for k, v in core.LABEL.items()}
+    figs = {rev[x["Mode"]]: float(x["Branch"]) for x in (draft_row.get("figures") or []) if x.get("Mode") in rev}
+    figs = {m: figs.get(m, 0.0) for m in core.MODES}
+    balances = draft_row.get("balances") or []
+    table, _, ok = core.compare(figs, rr[0]["data"], balances)
+    if not ok:
+        return False, "Does not match current reference.", table, balances
+    return True, "Matches current reference.", table, balances
+
+
+def _submit_saved_draft_action(branch, draft_row, draft_table, draft_balances):
+    cb_bytes = get_file(draft_row["cashbook_path"])
+    wb_bytes = get_file(draft_row["workbook_path"])
+    bal_total = round(sum(b["amount"] for b in draft_balances), 2)
+    sig = (branch, draft_row["date"], draft_row["cb_name"], len(cb_bytes), True, bal_total)
+    _finalize_branch_submission(
+        branch=branch,
+        date=draft_row["date"],
+        cb_name=draft_row["cb_name"],
+        cb_bytes=cb_bytes,
+        wb_name=draft_row["wb_name"],
+        wb_bytes=wb_bytes,
+        table=draft_table,
+        balances=draft_balances,
+        sig=sig,
+    )
+    st.rerun()
+
+
 def branch_unsubmitted_drafts_ui(branch, selected_date):
-    """Show unsubmitted reports with attachments for this branch and let them remove/replace attachments."""
+    """Show unsubmitted reports with attachments for this branch and let them submit, remove, or replace attachments."""
     draft_cleared_msg = st.session_state.pop("draft_cleared_msg", None)
     if draft_cleared_msg:
         st.success(draft_cleared_msg)
@@ -932,12 +975,20 @@ def branch_unsubmitted_drafts_ui(branch, selected_date):
         by_date = {r["date"]: r for r in draft_rows if r.get("date")}
         target_date = selected_date if selected_date in by_date else next(iter(by_date))
         chosen = by_date[target_date]
+        can_sub, status_reason, draft_table, draft_balances = _draft_can_submit_now(branch, chosen["date"], chosen)
 
-        c_info, c_act = st.columns([3, 1], vertical_alignment="center")
+        c_info, c_sub, c_act = st.columns([3, 1.4, 1.3], vertical_alignment="center")
         c_info.caption(
             f"Draft for **{chosen['date']}** — Cashbook: **{chosen.get('cb_name') or 'None'}** | "
-            f"Workbook: **{chosen.get('wb_name') or 'None'}**"
+            f"Workbook: **{chosen.get('wb_name') or 'None'}** ({status_reason})"
         )
+        if c_sub.button(
+            "Submit draft report",
+            disabled=not can_sub,
+            key=f"sub_draft_list_{branch}_{chosen['date']}",
+        ):
+            _submit_saved_draft_action(branch, chosen, draft_table, draft_balances)
+
         if c_act.button("Remove attachments", key=f"rm_draft_{branch}_{chosen['date']}"):
             remove_draft(branch, chosen["date"], chosen)
             ver_key = f"up_ver_{branch}_{chosen['date']}"
@@ -969,6 +1020,7 @@ def branch_page():
         st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
 
     active_draft = branch_unsubmitted_drafts_ui(branch, date)
+    show_draft(branch, date)
 
     up_ver = st.session_state.get(f"up_ver_{branch}_{date}", 0)
     cbf = st.file_uploader("Cashbook", type="xlsx", key=f"cb_up_{branch}_{date}_{up_ver}")
@@ -982,11 +1034,19 @@ def branch_page():
     elif wbf:
         st.warning(f"Workbook attached ({wbf.name}). Attach the cashbook so your report can be checked.")
     elif active_draft:
-        st.info(
-            f"Saved draft attachments for {date}: cashbook ({active_draft.get('cb_name') or 'none'}) "
-            f"and workbook ({active_draft.get('wb_name') or 'none'}). "
-            "Use 'Remove attachments' above or upload replacement files below."
+        can_sub, status_reason, draft_table, draft_balances = _draft_can_submit_now(branch, date, active_draft)
+        d_msg_col, d_btn_col = st.columns([3, 1.3], vertical_alignment="center")
+        d_msg_col.info(
+            f"Saved draft for {date}: cashbook ({active_draft.get('cb_name') or 'none'}) and "
+            f"workbook ({active_draft.get('wb_name') or 'none'}) — {status_reason}"
         )
+        if d_btn_col.button(
+            "Submit draft report",
+            disabled=not can_sub,
+            key=f"sub_draft_inline_{branch}_{date}",
+        ):
+            _submit_saved_draft_action(branch, active_draft, draft_table, draft_balances)
+
     if not cbf:
         branch_hq_banner(branch, date)
         return

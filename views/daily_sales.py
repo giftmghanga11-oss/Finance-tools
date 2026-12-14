@@ -161,11 +161,11 @@ def play(kind):
 
 
 def show_draft(branch, date):
-    """Notification 3: the report is verified, saved and submitted to HQ. HQ downloads the files from the Portal."""
+    """Notification 3: the report is verified, saved and submitted to HQ. HQ downloads the files from the tool."""
     d = st.session_state.get("draft")
     if not d or d["key"] != (branch, date):
         return
-    st.success(f"Report verified and saved (version {d['v']}). Your report has been submitted to Accounts and is now visible to them.")
+    st.success(f"Report verified and saved (version {d['v']}). Your report has been submitted to HQ and is now visible to them.")
     if d.get("emailed"):
         st.caption("Accounts were also notified by email.")
 
@@ -719,7 +719,10 @@ def hq_page():
 def watch_reference(branch, date):
     """Every 10 seconds, check whether HQ has changed this branch's reference; if so, re-run the page so the
     attached cashbook is matched again without anyone detaching it or refreshing."""
-    r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
+    try:
+        r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
+    except Exception:
+        return  # a brief connection problem: try again at the next tick, show nothing
     stamp = str(sorted(r[0]["data"].items())) if r else None
     seen = st.session_state.get(f"ref_stamp_{branch}_{date}", "unset")
     if seen != "unset" and seen != stamp:
@@ -812,6 +815,7 @@ def branch_page():
         st.error(e)
     if not ok:
         st.error("Your report is incorrect, You cannot submit!")
+        st.button("Check again", key="recheck_ref", help="Re-checks your report against the latest Saify report")  # fallback; it also re-checks by itself
     sig = (branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2))
     if st.session_state.get("snd_sig") != sig:  # play once per upload or change, not on every refresh
         st.session_state["snd_sig"] = sig

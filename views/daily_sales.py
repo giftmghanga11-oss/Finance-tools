@@ -717,7 +717,7 @@ def hq_page():
 
 @st.fragment(run_every="10s")
 def watch_reference(branch, date):
-    """Every 10 seconds, check whether HQ has changed this branch's reference; if so, re-run the page so the
+    """Every 30 seconds, check whether HQ has changed this branch's reference; if so, re-run the page so the
     attached cashbook is matched again without anyone detaching it or refreshing."""
     try:
         r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})

@@ -1006,14 +1006,14 @@ def branch_unsubmitted_drafts_ui(branch, selected_date):
 
 def branch_page():
     names = [r["branch"] for r in rest("GET", "branches", {"select": "branch", "order": "branch"})]
-    dates = sorted({r["date"] for r in rest("GET", "ref", {"select": "date", "order": "date.desc", "limit": "1000"})}, reverse=True)
-    if not names or not dates:
-        st.info("No reference uploaded by HQ yet.")
+    if not names:
+        st.info("No branches have been set up by HQ yet.")
         return
+    date = dt.datetime.now(ZoneInfo("Africa/Nairobi")).date().isoformat()  # always today's report (Nairobi time)
     c1, c2, c3 = st.columns(3)
     branch = c1.selectbox("Branch", names)
     pin = c2.text_input("Branch PIN", type="password")
-    date = c3.selectbox("Report date", dates)
+    c3.text_input("Report date (today)", value=date, disabled=True))
     if pin != rest("GET", "branches", {"select": "pin", "branch": f"eq.{branch}"})[0]["pin"]:
         st.info("Enter your branch PIN and press Enter to open the upload boxes." if not pin else "Incorrect PIN for this branch.")
         return

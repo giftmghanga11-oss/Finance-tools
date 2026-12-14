@@ -161,11 +161,11 @@ def play(kind):
 
 
 def show_draft(branch, date):
-    """Notification 3: the report is verified, saved and submitted. HQ downloads the files from the tool."""
+    """Notification 3: the report is verified, saved and submitted to HQ. HQ downloads the files from the Portal."""
     d = st.session_state.get("draft")
     if not d or d["key"] != (branch, date):
         return
-    st.success(f"Report verified and saved (version {d['v']}) and submitted successfully.")
+    st.success(f"Report verified and saved (version {d['v']}). Your report has been submitted to Accounts and is now visible to them.")
     if d.get("emailed"):
         st.caption("Accounts were also notified by email.")
 
@@ -715,6 +715,17 @@ def hq_page():
             st.success("Saved.")
 
 
+@st.fragment(run_every="10s")
+def watch_reference(branch, date):
+    """Every 10 seconds, check whether HQ has changed this branch's reference; if so, re-run the page so the
+    attached cashbook is matched again without anyone detaching it or refreshing."""
+    r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
+    stamp = str(sorted(r[0]["data"].items())) if r else None
+    seen = st.session_state.get(f"ref_stamp_{branch}_{date}", "unset")
+    if seen != "unset" and seen != stamp:
+        st.rerun()
+
+
 def branch_page():
     names = [r["branch"] for r in rest("GET", "branches", {"select": "branch", "order": "branch"})]
     if not names:
@@ -728,6 +739,7 @@ def branch_page():
     if pin != rest("GET", "branches", {"select": "pin", "branch": f"eq.{branch}"})[0]["pin"]:
         st.info("Enter your branch PIN and press Enter to open the upload boxes." if not pin else "Incorrect PIN for this branch.")
         return
+    watch_reference(branch, date)
     for x in rest("GET", "subs", {"select": "version,status,hq_note", "branch": f"eq.{branch}", "date": f"eq.{date}", "order": "id"}):
         st.caption(f"Version {x['version']}: {x['status']}" + (f" | HQ: {x['hq_note']}" if x["hq_note"] else ""))
     cbf = st.file_uploader("Cashbook", type="xlsx")
@@ -754,6 +766,7 @@ def branch_page():
         return
     st.caption(f"Using sheet '{sheet}'")
     r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
+    st.session_state[f"ref_stamp_{branch}_{date}"] = str(sorted(r[0]["data"].items())) if r else None
     if not r:
         st.warning(f"HQ has not uploaded the Saify report for today ({date}) yet. Please try again later.")
         return

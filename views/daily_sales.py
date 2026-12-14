@@ -160,38 +160,14 @@ def play(kind):
     )
 
 
-def build_eml(to, subject, body, files):
-    """An unsent email draft (.eml) with the files attached; Outlook opens it ready to send."""
-    m = EmailMessage()
-    m["To"], m["Subject"], m["X-Unsent"] = ", ".join(to), subject, "1"
-    m.set_content(body)
-    for name, data in files:
-        m.add_attachment(data, maintype="application", subtype="octet-stream", filename=name)
-    return m.as_bytes()
-
-
 def show_draft(branch, date):
-    """Step 3 notification: the report is saved and submitted; then the email to accounts."""
+    """Notification 3: the report is verified, saved and submitted. HQ downloads the files from the tool."""
     d = st.session_state.get("draft")
     if not d or d["key"] != (branch, date):
         return
     st.success(f"Report verified and saved (version {d['v']}) and submitted successfully.")
-    st.info(
-        "Your report is saved and visible to HQ. Now send the email below "
-        "so accounts also receive the two files by mail."
-    )
-    kw = dict(file_name=safe(f"{branch}_{date}_v{d['v']}") + ".eml", mime="message/rfc822")
-    try:
-        st.download_button("1. Download the email (files already attached)", d["eml"], on_click="ignore", **kw)
-    except TypeError:
-        st.download_button("1. Download the email (files already attached)", d["eml"], **kw)
-    st.caption("2. Open the downloaded file. Outlook shows a ready email with both files attached. Check it and click Send.")
-    to = ",".join(d["to"])
-    qs = f"subject={quote(d['subject'])}&body={quote(d['body'])}"
-    with st.expander("Outlook did not open it? Use a link instead (you attach the files yourself)"):
-        st.link_button("Open my mailbox", f"mailto:{to}?{qs}")
-        st.link_button("Open Outlook on the web", f"https://outlook.office.com/mail/deeplink/compose?to={quote(to)}&{qs}")
-        st.warning("Attach: " + " and ".join(d["names"]))
+    if d.get("emailed"):
+        st.caption("Accounts were also notified by email.")
 
 
 def _extract_mode_amounts(figures_records):
@@ -221,7 +197,7 @@ def _extract_mode_amounts(figures_records):
             continue
 
         val = None
-        for col in ("Cashbook", "Submitted", "Branch", "Actual", "Amount", "Value"):
+        for col in ("Adjusted", "Cashbook", "Submitted", "Branch", "Actual", "Amount", "Value"):  # Adjusted = branch figure less balance under returns
             if col in rec and rec[col] is not None and pd.notna(rec[col]):
                 val = rec[col]
                 break
@@ -769,7 +745,7 @@ def branch_page():
 
     day = int(date[-2:])
     try:
-        sheet, fday, fbranch, figures = core.parse_cashbook(cbf, day)
+        sheet, fday, _cashbook_branch, figures = core.parse_cashbook(cbf, day)  # branch name in the file is ignored
     except ValueError as e:
         st.error(str(e))
         return
@@ -777,9 +753,6 @@ def branch_page():
         st.error(f"Sheet '{sheet}' is dated day {fday}, but the report day is {day}.")
         return
     st.caption(f"Using sheet '{sheet}'")
-    if fbranch and fbranch != branch:
-        st.error(f"The cashbook is for {fbranch}, not {branch}.")
-        return
     r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
     if not r:
         st.warning(f"HQ has not uploaded the Saify report for today ({date}) yet. Please try again later.")
@@ -875,30 +848,19 @@ def branch_page():
             rest("DELETE", "drafts", {"branch": f"eq.{branch}", "date": f"eq.{date}"})
         except RuntimeError:
             pass
-        subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
-        body = "Please find attached today's sales report."
-        if balances:
-            body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
-        to = list(S("accounts_emails", []))
-        files = [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())]
-        if not to:
-            st.error("accounts_emails is missing in secrets.toml, so the To address is empty.")
-        if S("email_mode", "mailbox") == "portal":  # optional: portal sends by SMTP itself
+        emailed = False
+        if S("email_mode", "none") == "portal":  # optional: also email accounts by SMTP (off by default)
+            subject = f"{branch} - {date} - Version {v}" + (" - ADJUSTED" if balances else "")
+            body = "Please find attached today's sales report."
+            if balances:
+                body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
             bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
-            sent, msg = send_mail(to, subject, body, files, reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
-            st.success(f"Report verified and saved (version {v}) and submitted successfully. " + ("Accounts notified by email." if sent else ""))
-            if not sent:
+            emailed, msg = send_mail(list(S("accounts_emails", [])), subject, body,
+                                     [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())],
+                                     reply_to=bem, cc=bem, sender_name=f"{branch} (Report Portal)")
+            if not emailed:
                 st.warning(msg)
-        else:  # default: a ready-to-send draft for the cashier's own Outlook
-            st.session_state["draft"] = {
-                "key": (branch, date),
-                "v": v,
-                "subject": subject,
-                "body": body,
-                "to": to,
-                "eml": build_eml(to, subject, body, files),
-                "names": [cbf.name, wbf.name],
-            }
+        st.session_state["draft"] = {"key": (branch, date), "v": v, "emailed": emailed}
         play("success")
     # Notification 3: submitted
     show_draft(branch, date)

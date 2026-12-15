@@ -628,6 +628,83 @@ def pending_ui():
             st.rerun()
 
 
+def today_nairobi():
+    return dt.datetime.now(ZoneInfo("Africa/Nairobi")).date().isoformat()
+
+
+def open_dates(branch):
+    """Report dates this branch may submit for, newest first, from the open periods HQ has set."""
+    today = today_nairobi()
+    try:
+        rules = rest("GET", "open_periods", {"select": "*", "order": "id"})
+    except RuntimeError:
+        return [today]  # open periods not set up yet: behave as before (today only)
+    if not rules:
+        return [today]  # HQ has never set a period: today only
+    out = set()
+    for r in rules:
+        if not r.get("active"):
+            continue
+        scope = r.get("branches") or []
+        if scope and branch not in scope:
+            continue
+        if r["kind"] == "today":
+            out.add(today)
+        elif r["kind"] == "date" and r.get("date"):
+            out.add(r["date"])
+        elif r["kind"] == "all":
+            out.add(today)
+            out |= {x["date"] for x in rest("GET", "ref", {"select": "date", "branch": f"eq.{branch}", "order": "date.desc", "limit": "400"})}
+    return sorted(out, reverse=True)
+
+
+def open_period_ui():
+    """HQ: decide which report dates branches may submit for, for all branches or chosen ones."""
+    st.subheader("Open period")
+    flash = st.session_state.pop("op_flash", None)
+    if flash:
+        st.success(flash)
+    try:
+        rules = rest("GET", "open_periods", {"select": "*", "order": "id.desc", "limit": "300"})
+    except RuntimeError as e:
+        st.error(f"Open periods are not set up yet. Run the open periods SQL in Supabase first. ({e})")
+        return
+    active = [r for r in rules if r.get("active")]
+    today = today_nairobi()
+    if not rules:
+        st.info(f"No period has been set yet, so branches can submit for today only ({today}). Open a period below to change that.")
+    elif not active:
+        st.warning("No period is open, so branches cannot submit. Open a period below.")
+    for r in active:
+        label = {"today": f"Today ({today})", "date": f"Date {r.get('date')}", "all": "All time"}[r["kind"]]
+        who = ", ".join(r["branches"]) if r.get("branches") else "All branches"
+        c = st.columns([3, 6, 2])
+        c[0].write(f"**{label}**")
+        c[1].write(who)
+        if c[2].button("Close", key=f"close_op_{r['id']}"):
+            rest("PATCH", "open_periods", {"id": f"eq.{r['id']}"}, {"active": False, "closed_at": dt.datetime.now(dt.timezone.utc).isoformat()})
+            st.session_state["op_flash"] = f"Closed: {label} for {who}."
+            st.rerun()
+    with st.expander("Open a period", expanded=not active):
+        kind = st.radio("Period", ["Today", "Specific date", "All time"], horizontal=True, key="op_kind")
+        sel_date = st.date_input("Date", value=dt.date.fromisoformat(today), key="op_date") if kind == "Specific date" else None
+        scope = st.radio("Branches", ["All branches", "Selected branches"], horizontal=True, key="op_scope")
+        names = [x["branch"] for x in rest("GET", "branches", {"select": "branch", "order": "branch"})]
+        chosen = st.multiselect("Choose branches", names, key="op_branches") if scope == "Selected branches" else []
+        if st.button("Open period", key="op_open"):
+            if scope == "Selected branches" and not chosen:
+                st.warning("Choose at least one branch.")
+            else:
+                rest("POST", "open_periods", body={
+                    "kind": {"Today": "today", "Specific date": "date", "All time": "all"}[kind],
+                    "date": str(sel_date) if sel_date else None,
+                    "branches": chosen or None,
+                })
+                st.session_state["op_flash"] = f"Opened: {kind} for {', '.join(chosen) if chosen else 'all branches'}."
+                st.rerun()
+    st.divider()
+
+
 def hq_page():
     hq_pwd = get_hq_password()
     if not hq_pwd:
@@ -665,6 +742,7 @@ def hq_page():
     with tp:
         pending_ui()
     with t2:
+        open_period_ui()
         rows = rest("GET", "subs", {"select": "id,branch,date,version,status,submitted_at", "order": "id.desc", "limit": "300"})
         st.dataframe(pd.DataFrame(rows), hide_index=True)
         sid = st.number_input("Open submission id", min_value=0, step=1)
@@ -717,7 +795,7 @@ def hq_page():
 
 @st.fragment(run_every="10s")
 def watch_reference(branch, date):
-    """Every 30 seconds, check whether HQ has changed this branch's reference; if so, re-run the page so the
+    """Every 10 seconds, check whether HQ has changed this branch's reference; if so, re-run the page so the
     attached cashbook is matched again without anyone detaching it or refreshing."""
     try:
         r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
@@ -734,13 +812,22 @@ def branch_page():
     if not names:
         st.info("No branches have been set up by HQ yet.")
         return
-    date = dt.datetime.now(ZoneInfo("Africa/Nairobi")).date().isoformat()  # always today's report (Nairobi time)
     c1, c2, c3 = st.columns(3)
     branch = c1.selectbox("Branch", names)
     pin = c2.text_input("Branch PIN", type="password")
-    c3.text_input("Report date (today)", value=date, disabled=True)
+    dates = open_dates(branch)  # the dates HQ has opened for this branch
+    if not dates:
+        c3.text_input("Report date", value="No open period", disabled=True)
+    elif len(dates) == 1:
+        date = dates[0]
+        c3.text_input("Report date", value=date + (" (today)" if date == today_nairobi() else ""), disabled=True)
+    else:
+        date = c3.selectbox("Report date", dates)
     if pin != rest("GET", "branches", {"select": "pin", "branch": f"eq.{branch}"})[0]["pin"]:
         st.info("Enter your branch PIN and press Enter to open the upload boxes." if not pin else "Incorrect PIN for this branch.")
+        return
+    if not dates:
+        st.warning("There is no open period for your branch. Please ask HQ to open one.")
         return
     watch_reference(branch, date)
     for x in rest("GET", "subs", {"select": "version,status,hq_note", "branch": f"eq.{branch}", "date": f"eq.{date}", "order": "id"}):
@@ -771,7 +858,7 @@ def branch_page():
     r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
     st.session_state[f"ref_stamp_{branch}_{date}"] = str(sorted(r[0]["data"].items())) if r else None
     if not r:
-        st.warning(f"HQ has not uploaded the Saify report for today ({date}) yet. Please try again later.")
+        st.warning(f"HQ has not uploaded the Saify report for {date} yet. Please try again later.")
         return
     ref = r[0]["data"]
     over = [core.LABEL[m] for m in core.MODES if figures[m] - ref.get(m, 0) > core.TOL]
@@ -839,6 +926,9 @@ def branch_page():
 
     if st.button("Submit", disabled=not (ok and wbf)):
         pre.empty()
+        if date not in open_dates(branch):
+            st.error("HQ has closed this period, so the report was not submitted. Please contact HQ.")
+            st.stop()
         old = rest("GET", "subs", {"select": "version", "branch": f"eq.{branch}", "date": f"eq.{date}"})
         v = max([o["version"] for o in old], default=0) + 1
         base = f"{safe(branch)}/{date}/v{v}"

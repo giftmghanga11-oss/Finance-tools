@@ -245,7 +245,7 @@ st.markdown(
     </style>
 
     <div class="sticky-topbar">
-        <h1>Finance Tools</h1>
+        <h1>AR Finance Tools</h1>
         <p>{greeting}</p>
     </div>
     """,

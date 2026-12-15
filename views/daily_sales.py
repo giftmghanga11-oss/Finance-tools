@@ -824,9 +824,11 @@ def watch_reference(branch, date):
     try:
         r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
     except Exception:
-        return  # a brief connection problem: try again at the next tick, show nothing
+        return
     stamp = str(sorted(r[0]["data"].items())) if r else None
-    seen = st.session_state.get(f"ref_stamp_{branch}_{date}", "unset")
+    k = f"ref_stamp_{branch}_{date}"
+    seen = st.session_state.get(k, "unset")
+    st.session_state[k] = stamp  # record it BEFORE rerunning, otherwise the rerun loops forever
     if seen != "unset" and seen != stamp:
         st.rerun()
 

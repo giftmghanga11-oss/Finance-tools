@@ -1,4 +1,5 @@
 import base64
+import json
 import datetime as dt
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -628,6 +629,22 @@ def pending_ui():
             st.rerun()
 
 
+def key_kind():
+    """Which kind of Supabase key the app is using (never shows the key itself)."""
+    if KEY.startswith("sb_secret_"):
+        return "secret key (correct)"
+    if KEY.startswith("sb_publishable_"):
+        return "PUBLISHABLE key (wrong: it must be the secret key)"
+    if KEY.startswith("eyJ"):
+        try:
+            seg = KEY.split(".")[1]
+            role = json.loads(base64.urlsafe_b64decode(seg + "=" * (-len(seg) % 4))).get("role")
+            return f"legacy key with role '{role}'" + ("" if role == "service_role" else " (wrong: it must be the secret key)")
+        except Exception:
+            return "legacy key"
+    return "key of an unrecognised type"
+
+
 def today_nairobi():
     return dt.datetime.now(ZoneInfo("Africa/Nairobi")).date().isoformat()
 
@@ -667,7 +684,8 @@ def open_period_ui():
     try:
         rules = rest("GET", "open_periods", {"select": "*", "order": "id.desc", "limit": "300"})
     except RuntimeError as e:
-        st.error(f"Open periods are not set up yet. Run the open periods SQL in Supabase first. ({e})")
+        st.error(f"Open periods could not be read. ({e})")
+        st.caption(f"This app is connecting to Supabase with a {key_kind()}.")
         return
     active = [r for r in rules if r.get("active")]
     today = today_nairobi()

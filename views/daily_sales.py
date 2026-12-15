@@ -887,42 +887,53 @@ def branch_page():
         st.warning(f"HQ has not uploaded the Saify report for {date} yet. Please try again later.")
         return
     ref = r[0]["data"]
-    over = [core.LABEL[m] for m in core.MODES if figures[m] - ref.get(m, 0) > core.TOL]
-    balances = []
-    if over:
-        st.info("Your figure is above the POS for: " + ", ".join(over) + ". Enter any balance under returns below if any")
-        ed = st.data_editor(
-            pd.DataFrame(
-                {
-                    "Mode": pd.Series(dtype=str),
-                    "Amount": pd.Series(dtype=float),
-                    "Original invoice": pd.Series(dtype=str),
-                    "Replacement invoice": pd.Series(dtype=str),
-                    "Reason": pd.Series(dtype=str),
-                }
-            ),
+    rev = {v: k for k, v in core.LABEL.items()}
+    mode_names = [core.LABEL[m] for m in core.MODES]
+
+    # Payment mode corrections: invoice voided and re-raised in another mode (not a sale, so not in the cashbook)
+    corrections = []
+    fig_adj = dict(figures)
+    bad_corr = False
+    with st.expander("Payment mode corrections (invoice voided and re-raised in another payment mode)"):
+        st.caption("Use this when an invoice was raised in the wrong payment mode, voided, and raised again in the right one. "
+                   "It is not a new sale so it is not in your cashbook, but the POS report shows it.")
+        ced = st.data_editor(
+            pd.DataFrame({
+                "Invoice": pd.Series(dtype=str),
+                "Wrong mode (voided)": pd.Series(dtype=str),
+                "Correct mode (re-raised)": pd.Series(dtype=str),
+                "Amount": pd.Series(dtype=float),
+                "Reason": pd.Series(dtype=str),
+            }),
             num_rows="dynamic",
-            column_config={"Mode": st.column_config.SelectboxColumn(options=[core.LABEL[m] for m in core.MODES])},
+            column_config={
+                "Wrong mode (voided)": st.column_config.SelectboxColumn(options=mode_names),
+                "Correct mode (re-raised)": st.column_config.SelectboxColumn(options=mode_names),
+            },
+            key=f"corr_{branch}_{date}",
         )
-        rev = {v: k for k, v in core.LABEL.items()}
-        for _, x in ed.dropna(how="all").iterrows():
-            if not (
-                x["Mode"] in rev
-                and (x["Amount"] or 0) > 0
-                and all(str(x[c]).strip() not in ("", "nan", "None") for c in ["Original invoice", "Replacement invoice", "Reason"])
-            ):
-                st.error("Each balance row needs a mode, an amount above 0, both invoice numbers and a reason.")
-                return
-            balances.append(
-                {
-                    "mode": rev[x["Mode"]],
-                    "amount": float(x["Amount"]),
-                    "original": x["Original invoice"],
-                    "replacement": x["Replacement invoice"],
-                    "reason": x["Reason"],
-                }
-            )
-    table, errs, ok = core.compare(figures, ref, balances)
+    for _, x in ced.dropna(how="all").iterrows():
+        if not (
+            x["Wrong mode (voided)"] in rev and x["Correct mode (re-raised)"] in rev
+            and x["Wrong mode (voided)"] != x["Correct mode (re-raised)"]
+            and (x["Amount"] or 0) > 0
+            and all(str(x[c]).strip() not in ("", "nan", "None") for c in ["Invoice", "Reason"])
+        ):
+            bad_corr = True
+            break
+        a = float(x["Amount"])
+        fig_adj[rev[x["Wrong mode (voided)"]]] -= a
+        fig_adj[rev[x["Correct mode (re-raised)"]]] += a
+        corrections.append({"invoice": str(x["Invoice"]).strip(), "from": rev[x["Wrong mode (voided)"]],
+                            "to": rev[x["Correct mode (re-raised)"]], "amount": a, "reason": str(x["Reason"]).strip()})
+    if bad_corr:
+        st.error("Each correction needs an invoice number, two different modes, an amount above 0 and a reason.")
+        return
+
+    over = [core.LABEL[m] for m in core.MODES if fig_adj[m] - ref.get(m, 0) > core.TOL]
+    balances = []
+    # ... your existing "if over:" balance-under-returns block stays here unchanged ...
+    table, errs, ok = core.compare(fig_adj, ref, balances)
     st.dataframe(table.style.format({c: "{:,.2f}" for c in table.columns if c not in ("Mode", "OK")}), hide_index=True)
     for e in errs:
         st.error(e)

@@ -704,12 +704,18 @@ def open_period_ui():
             st.session_state["op_flash"] = f"Closed: {label} for {who}."
             st.rerun()
     with st.expander("Open a period", expanded=not active):
-        kind = st.radio("Period", ["Today", "Specific date", "All time"], horizontal=True, key="op_kind")
-        sel_date = st.date_input("Date", value=dt.date.fromisoformat(today), key="op_date") if kind == "Specific date" else None
-        scope = st.radio("Branches", ["All branches", "Selected branches"], horizontal=True, key="op_scope")
+        # everything on one line: period, (date), branches, (branch list), button
+        kind0 = st.session_state.get("op_kind", "Today")
+        scope0 = st.session_state.get("op_scope", "All branches")
+        widths = [3] + ([2.2] if kind0 == "Specific date" else []) + [3.2] + ([4] if scope0 == "Selected branches" else []) + [1.6]
+        cols = iter(st.columns(widths, vertical_alignment="bottom"))
+        kind = next(cols).radio("Period", ["Today", "Specific date", "All time"], horizontal=True, key="op_kind")
+        sel_date = next(cols).date_input("Date", value=dt.date.fromisoformat(today), key="op_date") if kind == "Specific date" else None
+        scope = next(cols).radio("Branches", ["All branches", "Selected branches"], horizontal=True, key="op_scope")
         names = [x["branch"] for x in rest("GET", "branches", {"select": "branch", "order": "branch"})]
-        chosen = st.multiselect("Choose branches", names, key="op_branches") if scope == "Selected branches" else []
-        if st.button("Open period", key="op_open"):
+        chosen = next(cols).multiselect("Choose branches", names, key="op_branches") if scope == "Selected branches" else []
+        clicked = next(cols).button("Open period", key="op_open")
+        if clicked:
             if scope == "Selected branches" and not chosen:
                 st.warning("Choose at least one branch.")
             else:

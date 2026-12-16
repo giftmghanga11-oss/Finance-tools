@@ -171,6 +171,22 @@ def show_draft(branch, date):
         st.caption("Accounts were also notified by email.")
 
 
+def corrections_df(corrections):
+    """Readable table of payment mode corrections (modes shown by their labels)."""
+    return pd.DataFrame(
+        [
+            {
+                "Invoice": c.get("invoice"),
+                "Wrong mode (voided)": core.LABEL.get(c.get("from"), c.get("from")),
+                "Correct mode (re-raised)": core.LABEL.get(c.get("to"), c.get("to")),
+                "Amount": c.get("amount"),
+                "Reason": c.get("reason"),
+            }
+            for c in corrections
+        ]
+    )
+
+
 def _extract_mode_amounts(figures_records):
     """Map a submission's figures list into the 7 standard Detail by mode rows."""
     out = {row_label: 0.0 for row_label, _ in DETAIL_MODE_ROWS}
@@ -376,6 +392,19 @@ def day_report_ui():
     unsubmitted_fill = PatternFill(start_color="FFC7CE", end_color="FFC7CE", fill_type="solid")
     unsubmitted_font = Font(color="9C0006")
 
+    # payment mode corrections entered by branches on this day (latest submission per branch)
+    corr_rows = []
+    latest_by_branch = {}
+    for s in subs:
+        latest_by_branch[str(s.get("branch", "")).strip().upper()] = s
+    for b, s in latest_by_branch.items():
+        for cr in (s.get("corrections") or []):
+            corr_rows.append({"Branch": s.get("branch"), **corrections_df([cr]).iloc[0].to_dict()})
+    corr_df = pd.DataFrame(corr_rows)
+    if not corr_df.empty:
+        st.write("Payment mode corrections entered by branches:")
+        st.dataframe(corr_df, hide_index=True)
+
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
         summary.to_excel(w, sheet_name="Summary", index=False)
@@ -395,6 +424,9 @@ def day_report_ui():
 
         if not bal.empty:
             bal.to_excel(w, sheet_name="Balance under returns", index=False)
+
+        if not corr_df.empty:
+            corr_df.to_excel(w, sheet_name="Payment mode corrections", index=False)
 
         for ws in w.book.worksheets:
             for col in ws.columns:
@@ -493,7 +525,7 @@ def workbooks_archive_ui():
         )
 
 
-def save_draft(branch, date, cbf, wbf, table, balances, ok):
+def save_draft(branch, date, cbf, wbf, table, balances, ok, corrections=None):
     """Keep what a branch has attached (not yet submitted) so HQ can see it. Never blocks the branch."""
     try:
         base = f"drafts/{safe(branch)}/{date}"
@@ -510,7 +542,8 @@ def save_draft(branch, date, cbf, wbf, table, balances, ok):
             [{
                 "branch": branch, "date": date, "cb_name": cbf.name, "cashbook_path": cb_path,
                 "wb_name": wbf.name if wbf else None, "workbook_path": wb_path,
-                "figures": table.to_dict("records"), "balances": balances, "matches": bool(ok),
+                "figures": table.to_dict("records"), "balances": balances, "corrections": corrections or [],
+                "matches": bool(ok),
                 "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
             }],
             "resolution=merge-duplicates",
@@ -534,6 +567,7 @@ def hq_submit(d, table, balances, status, note, original):
             "cashbook_path": d["cashbook_path"], "cb_name": d["cb_name"],
             "workbook_path": d["workbook_path"], "wb_name": d["wb_name"],
             "figures": table.to_dict("records"), "balances": balances, "hq_note": note,
+            "corrections": d.get("corrections") or [],
             "submitted_by": "HQ", "original_figures": original,
         },
     )
@@ -591,6 +625,9 @@ def pending_ui():
     if balances:
         st.write("Balance under returns entered by the branch:")
         st.dataframe(pd.DataFrame(balances), hide_index=True)
+    if d.get("corrections"):
+        st.write("Payment mode corrections entered by the branch (already applied to the Branch figures above):")
+        st.dataframe(corrections_df(d["corrections"]), hide_index=True)
     c1, c2 = st.columns(2)
     c1.download_button(f"Cashbook ({d['cb_name']})", get_file(d["cashbook_path"]), file_name=d["cb_name"], key=f"pcb_{key}")
     if has_wb:
@@ -734,8 +771,22 @@ def hq_page():
     if not hq_pwd:
         st.error("HQ password not found in Supabase (app_config).")
         return
-    if st.text_input("HQ password", type="password") != hq_pwd:
-        return
+    if not st.session_state.get("hq_ok"):
+        pw = st.text_input("HQ password", type="password")
+        if not pw:
+            return
+        if pw != hq_pwd:
+            st.error("Incorrect HQ password.")
+            return
+        st.session_state["hq_ok"] = True  # stay logged in for this browser session
+        st.rerun()
+    bar = st.columns([1, 1, 6], vertical_alignment="center")
+    if bar[0].button("Refresh", key="hq_refresh", help="Reload the latest data without logging in again"):
+        st.rerun()
+    if bar[1].button("Log out", key="hq_logout"):
+        st.session_state["hq_ok"] = False
+        st.rerun()
+    bar[2].caption(f"Last refreshed {dt.datetime.now(ZoneInfo('Africa/Nairobi')).strftime('%H:%M:%S')}")
     t1, tp, t2, t3, t4, t5 = st.tabs(["Upload POS report", "Not submitted", "Submissions", "Daily report", "Workbooks", "Branches"])
     with t1:
         f = st.file_uploader("Detailed POS sales report (one day)", type="xlsx")
@@ -783,6 +834,9 @@ def hq_page():
             if s["balances"]:
                 st.write("Balance under returns:")
                 st.dataframe(pd.DataFrame(s["balances"]), hide_index=True)
+            if s.get("corrections"):
+                st.write("Payment mode corrections (already applied to the Branch figures above):")
+                st.dataframe(corrections_df(s["corrections"]), hide_index=True)
             st.download_button(s["cb_name"], get_file(s["cashbook_path"]), file_name=s["cb_name"], key="cb")
             st.download_button(s["wb_name"], get_file(s["workbook_path"]), file_name=s["wb_name"], key="wb")
             note = st.text_input("Note to branch (required for a query)")
@@ -824,11 +878,11 @@ def watch_reference(branch, date):
     try:
         r = rest("GET", "ref", {"select": "data", "date": f"eq.{date}", "branch": f"eq.{branch}"})
     except Exception:
-        return
+        return  # a brief connection problem: try again at the next tick, show nothing
     stamp = str(sorted(r[0]["data"].items())) if r else None
     k = f"ref_stamp_{branch}_{date}"
     seen = st.session_state.get(k, "unset")
-    st.session_state[k] = stamp  # record it BEFORE rerunning, otherwise the rerun loops forever
+    st.session_state[k] = stamp  # record it BEFORE rerunning, otherwise the rerun sees the same change and loops (the blinking)
     if seen != "unset" and seen != stamp:
         st.rerun()
 
@@ -890,21 +944,27 @@ def branch_page():
     rev = {v: k for k, v in core.LABEL.items()}
     mode_names = [core.LABEL[m] for m in core.MODES]
 
-    # Payment mode corrections: invoice voided and re-raised in another mode (not a sale, so not in the cashbook)
+    # Payment mode corrections: an invoice voided and re-raised in another payment mode.
+    # It is not a new sale, so it is not in the cashbook, but the POS report shows it
+    # (minus in the wrong mode, plus in the correct mode). Applied to the cashbook figures before comparing.
     corrections = []
     fig_adj = dict(figures)
     bad_corr = False
     with st.expander("Payment mode corrections (invoice voided and re-raised in another payment mode)"):
-        st.caption("Use this when an invoice was voided to correct tender type. "
-                   " Reason is Void")
+        st.caption(
+            "Use this when an invoice was raised in the wrong payment mode, voided, and raised again in the right one. "
+            "It is not a new sale so it is not in your cashbook, but the POS report shows it."
+        )
         ced = st.data_editor(
-            pd.DataFrame({
-                "Invoice": pd.Series(dtype=str),
-                "Wrong mode (voided)": pd.Series(dtype=str),
-                "Correct mode (re-raised)": pd.Series(dtype=str),
-                "Amount": pd.Series(dtype=float),
-                "Reason": pd.Series(dtype=str),
-            }),
+            pd.DataFrame(
+                {
+                    "Invoice": pd.Series(dtype=str),
+                    "Wrong mode (voided)": pd.Series(dtype=str),
+                    "Correct mode (re-raised)": pd.Series(dtype=str),
+                    "Amount": pd.Series(dtype=float),
+                    "Reason": pd.Series(dtype=str),
+                }
+            ),
             num_rows="dynamic",
             column_config={
                 "Wrong mode (voided)": st.column_config.SelectboxColumn(options=mode_names),
@@ -914,7 +974,8 @@ def branch_page():
         )
     for _, x in ced.dropna(how="all").iterrows():
         if not (
-            x["Wrong mode (voided)"] in rev and x["Correct mode (re-raised)"] in rev
+            x["Wrong mode (voided)"] in rev
+            and x["Correct mode (re-raised)"] in rev
             and x["Wrong mode (voided)"] != x["Correct mode (re-raised)"]
             and (x["Amount"] or 0) > 0
             and all(str(x[c]).strip() not in ("", "nan", "None") for c in ["Invoice", "Reason"])
@@ -924,23 +985,66 @@ def branch_page():
         a = float(x["Amount"])
         fig_adj[rev[x["Wrong mode (voided)"]]] -= a
         fig_adj[rev[x["Correct mode (re-raised)"]]] += a
-        corrections.append({"invoice": str(x["Invoice"]).strip(), "from": rev[x["Wrong mode (voided)"]],
-                            "to": rev[x["Correct mode (re-raised)"]], "amount": a, "reason": str(x["Reason"]).strip()})
+        corrections.append(
+            {
+                "invoice": str(x["Invoice"]).strip(),
+                "from": rev[x["Wrong mode (voided)"]],
+                "to": rev[x["Correct mode (re-raised)"]],
+                "amount": a,
+                "reason": str(x["Reason"]).strip(),
+            }
+        )
     if bad_corr:
         st.error("Each correction needs an invoice number, two different modes, an amount above 0 and a reason.")
         return
 
     over = [core.LABEL[m] for m in core.MODES if fig_adj[m] - ref.get(m, 0) > core.TOL]
     balances = []
-    # ... your existing "if over:" balance-under-returns block stays here unchanged ...
+    if over:
+        st.info("Your figure is above the POS for: " + ", ".join(over) + ". Enter any balance under returns below if any")
+        ed = st.data_editor(
+            pd.DataFrame(
+                {
+                    "Mode": pd.Series(dtype=str),
+                    "Amount": pd.Series(dtype=float),
+                    "Original invoice": pd.Series(dtype=str),
+                    "Replacement invoice": pd.Series(dtype=str),
+                    "Reason": pd.Series(dtype=str),
+                }
+            ),
+            num_rows="dynamic",
+            column_config={"Mode": st.column_config.SelectboxColumn(options=mode_names)},
+        )
+        for _, x in ed.dropna(how="all").iterrows():
+            if not (
+                x["Mode"] in rev
+                and (x["Amount"] or 0) > 0
+                and all(str(x[c]).strip() not in ("", "nan", "None") for c in ["Original invoice", "Replacement invoice", "Reason"])
+            ):
+                st.error("Each balance row needs a mode, an amount above 0, both invoice numbers and a reason.")
+                return
+            balances.append(
+                {
+                    "mode": rev[x["Mode"]],
+                    "amount": float(x["Amount"]),
+                    "original": x["Original invoice"],
+                    "replacement": x["Replacement invoice"],
+                    "reason": x["Reason"],
+                }
+            )
     table, errs, ok = core.compare(fig_adj, ref, balances)
     st.dataframe(table.style.format({c: "{:,.2f}" for c in table.columns if c not in ("Mode", "OK")}), hide_index=True)
+    if corrections:
+        st.caption("The Branch figures above include your payment mode corrections.")
     for e in errs:
         st.error(e)
     if not ok:
         st.error("Your report is incorrect, You cannot submit!")
         st.button("Check again", key="recheck_ref", help="Re-checks your report against the latest Saify report")  # fallback; it also re-checks by itself
-    sig = (branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2))
+    sig = (
+        branch, date, cbf.name, cbf.size, ok, round(sum(b["amount"] for b in balances), 2),
+        tuple((c["invoice"], c["from"], c["to"], c["amount"]) for c in corrections),
+    )
     if st.session_state.get("snd_sig") != sig:  # play once per upload or change, not on every refresh
         st.session_state["snd_sig"] = sig
         st.session_state.pop("draft", None)  # new upload or change: hide the previous submission message
@@ -949,7 +1053,7 @@ def branch_page():
     dsig = (sig, wbf.name if wbf else None, wbf.size if wbf else None)
     if st.session_state.get("draft_sig") != dsig and st.session_state.get("submitted_sig") != sig:
         st.session_state["draft_sig"] = dsig  # save once per upload or change, so HQ can see what is attached
-        save_draft(branch, date, cbf, wbf, table, balances, ok)
+        save_draft(branch, date, cbf, wbf, table, balances, ok, corrections)
 
     # Notification 2: verified (shown until the report is submitted)
     pre = st.empty()
@@ -985,6 +1089,7 @@ def branch_page():
                 "wb_name": wbf.name,
                 "figures": table.to_dict("records"),
                 "balances": balances,
+                "corrections": corrections,
             },
         )
         st.session_state["submitted_sig"] = sig
@@ -998,6 +1103,11 @@ def branch_page():
             body = "Please find attached today's sales report."
             if balances:
                 body += f"\n\nBalance under returns is Ksh {sum(b['amount'] for b in balances):,.2f}"
+            if corrections:
+                body += "\n\nPayment mode corrections:\n" + "\n".join(
+                    f"{c['invoice']}: {core.LABEL[c['from']]} to {core.LABEL[c['to']]}, Ksh {c['amount']:,.2f} ({c['reason']})"
+                    for c in corrections
+                )
             bem = (rest("GET", "branches", {"select": "email", "branch": f"eq.{branch}"}) or [{}])[0].get("email") or None
             emailed, msg = send_mail(list(S("accounts_emails", [])), subject, body,
                                      [(cbf.name, cbf.getvalue()), (wbf.name, wbf.getvalue())],

@@ -895,8 +895,8 @@ def branch_page():
     fig_adj = dict(figures)
     bad_corr = False
     with st.expander("Payment mode corrections (invoice voided and re-raised in another payment mode)"):
-        st.caption("Use this when an invoice was raised in the wrong payment mode, voided, and raised again in the right one. "
-                   "It is not a new sale so it is not in your cashbook, but the POS report shows it.")
+        st.caption("Use this when an invoice was voided to correct tender type. "
+                   " Reason is Void")
         ced = st.data_editor(
             pd.DataFrame({
                 "Invoice": pd.Series(dtype=str),

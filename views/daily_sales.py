@@ -792,10 +792,11 @@ def hq_page():
         f = st.file_uploader("Detailed POS sales report (one day)", type="xlsx")
         if f and st.button("Build reference"):
             try:
-                date, ref = core.build_reference(f)
+                date, ref, flags = core.build_reference_checked(f)
             except Exception as e:
                 st.error(str(e))
                 return
+            st.session_state["ref_flags"] = (date, flags)  # kept so the table stays on screen after later clicks
             rest(
                 "POST",
                 "ref",
@@ -814,6 +815,24 @@ def hq_page():
             )
             st.success(f"Reference for {date} saved: {len(ref)} branches. Branches that re-submit will match against this.")
             st.dataframe(pd.DataFrame(ref).T.round(2))
+        fl = st.session_state.get("ref_flags")
+        if fl:
+            fl_date, fl_df = fl
+            if fl_df.empty:
+                st.success(f"POS report {fl_date}: no invoice has payment modes above its invoice total.")
+            else:
+                st.warning(
+                    f"POS report {fl_date}: {len(fl_df)} invoice(s) have payment modes adding up to more than the invoice total. "
+                    "Only the invoice total was counted for each (the excess was taken off the last payment mode listed)."
+                )
+                st.dataframe(fl_df.style.format({c: "{:,.2f}" for c in ("Invoice total", "Payment modes total", "Excess")}), hide_index=True)
+                fl_buf = io.BytesIO()
+                fl_df.to_excel(fl_buf, index=False, sheet_name="Overpaid invoices")
+                fl_kw = dict(file_name=f"Overpaid_invoices_{fl_date}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                try:
+                    st.download_button("Download flagged invoices", fl_buf.getvalue(), on_click="ignore", **fl_kw)
+                except TypeError:
+                    st.download_button("Download flagged invoices", fl_buf.getvalue(), **fl_kw)
     with tp:
         pending_ui()
     with t2:

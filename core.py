@@ -31,22 +31,69 @@ def _mode(n):
     return "OTHER"
 
 
-def build_reference(src):
-    """Detailed POS sales report -> (ISO date, {branch: {mode: amount}}). Each sale counted once."""
+_PAY = re.compile(r"([A-Za-z][A-Za-z \./\-]*?):\s*(-?)Ksh([\d,\.]+)")
+
+
+def _invoice_total_col(df):
+    """The POS report has two 'Total' columns: the item total first, the whole-invoice total second
+    (pandas names them 'Total' and 'Total.1'). The invoice total is the last one."""
+    cols = [c for c in df.columns if str(c).split(".")[0].strip().lower() == "total"]
+    return cols[-1] if cols else None
+
+
+FLAG_COLUMNS = ["Branch", "Sale Id", "CU Invoice No.", "Invoice total", "Payment modes total", "Excess",
+                "Payment modes in POS", "Counted after limiting to invoice total"]
+
+
+def build_reference_checked(src):
+    """Detailed POS sales report -> (ISO date, {branch: {mode: amount}}, flagged invoices DataFrame).
+    Each sale is counted once. If an invoice's payment modes add up to more than the invoice total,
+    only the invoice total is counted (the excess is taken off the last payment mode listed) and the
+    invoice is listed in the flagged table."""
     df = pd.read_excel(src)
     dates = df["Date"].astype(str).str.extract(r"(\d{2})-(\d{2})-(\d{4})").dropna().drop_duplicates()
     if len(dates) != 1:
         raise ValueError("The POS report must contain exactly one day.")
     d, m, y = dates.iloc[0]
     sales = df.drop_duplicates("Sale Id")
-    ref = {}
-    for loc, pay in zip(sales["Location"], sales["Payment Type"]):
+    tcol = _invoice_total_col(df)
+    totals = pd.to_numeric(sales[tcol], errors="coerce") if tcol else pd.Series(float("nan"), index=sales.index)
+    cu = sales["CU Invoice No."] if "CU Invoice No." in sales.columns else pd.Series("", index=sales.index)
+    ref, flags = {}, []
+    for loc, pay, total, sid, cuno in zip(sales["Location"], sales["Payment Type"], totals, sales["Sale Id"], cu):
         b = str(loc).replace("POS ", "").strip()
         b = NAME_MAP.get(b, b)
-        for name, sign, amt in re.findall(r"([A-Za-z][A-Za-z \./\-]*?):\s*(-?)Ksh([\d,\.]+)", str(pay)):
-            v = float(amt.replace(",", "")) * (-1 if sign else 1)  # negative = return/refund
-            ref.setdefault(b, dict.fromkeys(MODES + ["OTHER"], 0.0))[_mode(name.strip())] += v
-    return f"{y}-{m}-{d}", ref
+        parts = [[name.strip(), (-1 if sign else 1) * float(amt.replace(",", ""))]  # negative = return/refund
+                 for name, sign, amt in _PAY.findall(str(pay))]
+        if pd.notna(total) and parts:
+            s = 1 if total >= 0 else -1  # returns have a negative total: compare by size in the same direction
+            paid = sum(v for _, v in parts)
+            excess = s * (paid - total)
+            if excess > TOL:
+                before = ", ".join(f"{n}: {v:,.2f}" for n, v in parts)
+                remaining = excess
+                for p in reversed(parts):  # take the excess off the last payment mode listed
+                    if remaining <= 0:
+                        break
+                    if s * p[1] > 0:
+                        cut = min(s * p[1], remaining)
+                        p[1] = round(p[1] - s * cut, 2)
+                        remaining -= cut
+                flags.append({
+                    "Branch": b, "Sale Id": sid, "CU Invoice No.": "" if pd.isna(cuno) else cuno,
+                    "Invoice total": round(float(total), 2), "Payment modes total": round(paid, 2),
+                    "Excess": round(excess, 2), "Payment modes in POS": before,
+                    "Counted after limiting to invoice total": ", ".join(f"{n}: {v:,.2f}" for n, v in parts),
+                })
+        for name, v in parts:
+            ref.setdefault(b, dict.fromkeys(MODES + ["OTHER"], 0.0))[_mode(name)] += v
+    return f"{y}-{m}-{d}", ref, pd.DataFrame(flags, columns=FLAG_COLUMNS)
+
+
+def build_reference(src):
+    """Same as build_reference_checked but without the flagged-invoice table: (ISO date, {branch: {mode: amount}})."""
+    date, ref, _ = build_reference_checked(src)
+    return date, ref
 
 
 KEYS = [("mpesa", "MPESA"), ("credit card", "CARD"), ("bank", "BANK"), ("cheque", "CHQ"),

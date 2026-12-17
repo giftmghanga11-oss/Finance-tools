@@ -11,6 +11,7 @@ NAME_MAP = {"ALLSOPS": "ALL SOPS", "BEE CENTER": "BEE CENTRE", "ELDORET PIONEER"
 # Other names a branch may write on its own cashbook -> the portal's branch name
 ALIASES = {"NAKURU MAIN": "NAKURU"}
 TOL = 1.0  # KES tolerance per payment mode
+OVERPAY_TOL = 0.5  # KES: an invoice is flagged when its payment modes exceed the invoice total by more than this (covers POS rounding to the shilling)
 
 
 def canon(name):
@@ -69,7 +70,7 @@ def build_reference_checked(src):
             s = 1 if total >= 0 else -1  # returns have a negative total: compare by size in the same direction
             paid = sum(v for _, v in parts)
             excess = s * (paid - total)
-            if excess > TOL:
+            if excess > OVERPAY_TOL:
                 before = ", ".join(f"{n}: {v:,.2f}" for n, v in parts)
                 remaining = excess
                 for p in reversed(parts):  # take the excess off the last payment mode listed

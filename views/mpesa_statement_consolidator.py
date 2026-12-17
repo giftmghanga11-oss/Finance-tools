@@ -6,6 +6,8 @@ import pandas as pd
 import streamlit as st
 
 from converter import build_workbook, load_branches, mapping_csv, output_name, process_zip
+from movement_batch import (branch_totals, build_movement_workbook,
+                            movement_output_name, read_movement)
 from summary_sheet import add_summary_sheet
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -27,19 +29,22 @@ st.markdown(
 
     /* Tomato red download buttons */
     .st-key-dl_workbook button,
-    .st-key-dl_csv button {
+    .st-key-dl_csv button,
+    .st-key-dl_movement button {
         background-color: #FF6347;
         border: 1px solid #FF6347;
         color: #ffffff;
     }
     .st-key-dl_workbook button:hover,
-    .st-key-dl_csv button:hover {
+    .st-key-dl_csv button:hover,
+    .st-key-dl_movement button:hover {
         background-color: #E5533A;
         border-color: #E5533A;
         color: #ffffff;
     }
     .st-key-dl_workbook button p,
-    .st-key-dl_csv button p { color: #ffffff; font-weight: 600; }
+    .st-key-dl_csv button p,
+    .st-key-dl_movement button p { color: #ffffff; font-weight: 600; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -176,8 +181,58 @@ with tab_issues:
             else:
                 st.write("\n".join(f"- {i}" for i in items))
 
-# ---------- Step 3: Download ----------
-st.markdown('<div class="step">Step 3 · Download</div>', unsafe_allow_html=True)
+# ---------- Step 3: Customer movement batch (optional) ----------
+st.markdown('<div class="step">Step 3 · Customer movement batch (optional)</div>',
+            unsafe_allow_html=True)
+with st.container(border=True):
+    mf = st.file_uploader(
+        "Customer Movement Batch - Payment Wise (from the POS)",
+        type=["xlsx", "xlsm", "csv"],
+        key="movement_upload",
+        help="Optional. Gives you Store account (receipted payments kept for later) "
+             "and Sales per branch, with live formulas.",
+    )
+    st.caption("Store account = Is Debit is 0 and AMOUNT is positive. "
+               "Sales = everything where Is Debit is 1.")
+
+mv_df = None
+if mf:
+    try:
+        mv_df = read_movement(mf.getvalue(), mf.name)
+    except Exception as e:
+        st.error(f"Couldn't read the movement batch: {e}")
+
+if mv_df is not None:
+    totals = branch_totals(mv_df)
+    mm = st.columns(3)
+    mm[0].metric("Store account (all branches)", f"{totals['Store account'].sum():,.2f}", border=True)
+    mm[1].metric("Sales (all branches)", f"{totals['Sales'].sum():,.2f}", border=True)
+    mm[2].metric("Transactions", len(mv_df), border=True)
+
+    mv_bytes, mv_extra = build_movement_workbook(mv_df)
+    if mv_extra:
+        st.warning(
+            "Project codes not in the standard branch list (added as extra columns): "
+            + ", ".join(f"**{x}**" for x in mv_extra),
+            icon="⚠️",
+        )
+    shown = totals.sort_values("Store account", ascending=False)
+    with st.expander("Store account and sales per branch", expanded=False):
+        st.dataframe(
+            shown, hide_index=True, width="stretch", height=380,
+            column_config={
+                "Store account": st.column_config.NumberColumn(format="%.2f"),
+                "Sales": st.column_config.NumberColumn(format="%.2f"),
+            },
+        )
+    st.download_button(
+        "⬇️ Download movement batch report", mv_bytes,
+        file_name=movement_output_name(mv_df), type="primary", width="stretch",
+        key="dl_movement",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+# ---------- Step 4: Download ----------
+st.markdown('<div class="step">Step 4 · Download</div>', unsafe_allow_html=True)
 with st.container(border=True):
     blank = st.checkbox("Keep an empty 'Sheet1' at the front (as in your current file)", value=True)
     st.caption("A SUMMARY sheet is added automatically as the last sheet.")

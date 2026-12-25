@@ -193,7 +193,8 @@ with st.container(border=True):
         help="Optional. Gives you Store account (receipted payments kept for later) "
              "and Sales per branch, with live formulas.",
     )
-
+    st.caption("Store account = Is Debit is 0 and AMOUNT is positive. "
+               "Sales = Is Debit is 1 with a positive AMOUNT, plus Is Debit is 0 with a negative AMOUNT.")
 
 mv_df = None
 if mf:
@@ -209,7 +210,7 @@ if mv_df is not None:
     mm[1].metric("Sales (all branches)", f"{totals['Sales'].sum():,.2f}", border=True)
     mm[2].metric("Transactions", len(mv_df), border=True)
 
-     · {_mb.__file__}")
+    st.caption(f"Movement batch module: {getattr(_mb, 'REPORT_VERSION', 'OLD VERSION')} · {_mb.__file__}")
     mv_bytes, mv_extra = build_movement_workbook(mv_df)
     if mv_extra:
         st.warning(

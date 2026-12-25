@@ -6,8 +6,8 @@ import pandas as pd
 import streamlit as st
 
 from converter import build_workbook, load_branches, mapping_csv, output_name, process_zip
-import movement_batch as _mb
-from movement_batch import (branch_totals, build_movement_workbook,
+import movement_report as _mb
+from movement_report import (branch_totals, build_movement_workbook,
                             movement_output_name, read_movement)
 from summary_sheet import add_summary_sheet
 

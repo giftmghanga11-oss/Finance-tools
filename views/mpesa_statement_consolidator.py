@@ -210,7 +210,7 @@ if mv_df is not None:
     mm[1].metric("Sales (all branches)", f"{totals['Sales'].sum():,.2f}", border=True)
     mm[2].metric("Transactions", len(mv_df), border=True)
 
-    st.caption(f"Movement batch module: {_mb.REPORT_VERSION} · {_mb.__file__}")
+    st.caption(f"Movement batch module: {getattr(_mb, 'REPORT_VERSION', 'OLD VERSION')} · {_mb.__file__}")
     mv_bytes, mv_extra = build_movement_workbook(mv_df)
     if mv_extra:
         st.warning(

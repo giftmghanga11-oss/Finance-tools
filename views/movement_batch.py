@@ -4,7 +4,7 @@ Takes the raw POS export and rebuilds the same layout as the
 "Movement batch with formulars" workbook:
   * data in A:P (K = AMOUNT, signed: PM positive, RF negative)
   * Store account  = payments where Is Debit = 0 and AMOUNT > 0
-  * Sales          = everything where Is Debit = 1
+  * Sales          = (Is Debit = 1 and AMOUNT > 0) + (Is Debit = 0 and AMOUNT < 0)
   * one column per branch (T onwards) with Store account in row 2, Sales in row 3
 """
 from __future__ import annotations
@@ -96,7 +96,7 @@ def branch_totals(df: pd.DataFrame) -> pd.DataFrame:
     """Store account and Sales per Project Code (same logic as the sheet formulas)."""
     d = add_amount(df)
     store = (d["Is Debit"] == 0) & (d["AMOUNT"] > 0)
-    sales = d["Is Debit"] == 1
+    sales = ((d["Is Debit"] == 1) & (d["AMOUNT"] > 0)) | ((d["Is Debit"] == 0) & (d["AMOUNT"] < 0))
     d["Store account"] = d["AMOUNT"].where(store, 0.0)
     d["Sales"] = d["AMOUNT"].where(sales, 0.0)
     out = d.groupby("Project Code", dropna=False)[["Store account", "Sales"]].sum()
@@ -151,7 +151,7 @@ def build_movement_workbook(df: pd.DataFrame) -> tuple[bytes, list[str]]:
         ws[f"K{r}"] = f'=IF(D{r}="PM",I{r},-I{r})'
         # helper columns: SUBTOTAL(109) returns 0 for filtered-out rows, so filters still work
         ws[f"Q{r}"] = f"=IF(AND(L{r}=0,K{r}>0),SUBTOTAL(109,K{r}),0)"
-        ws[f"R{r}"] = f"=IF(L{r}=1,SUBTOTAL(109,K{r}),0)"
+        ws[f"R{r}"] = f"=IF(OR(AND(L{r}=1,K{r}>0),AND(L{r}=0,K{r}<0)),SUBTOTAL(109,K{r}),0)"
 
     # ---- row 1 totals (same cells as the existing report) ----
     ws["K1"] = "Store account"

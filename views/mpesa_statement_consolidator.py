@@ -193,7 +193,7 @@ with st.container(border=True):
              "and Sales per branch, with live formulas.",
     )
     st.caption("Store account = Is Debit is 0 and AMOUNT is positive. "
-               "Sales = everything where Is Debit is 1.")
+               "Sales = Is Debit is 1 with a positive AMOUNT, plus Is Debit is 0 with a negative AMOUNT.")
 
 mv_df = None
 if mf:

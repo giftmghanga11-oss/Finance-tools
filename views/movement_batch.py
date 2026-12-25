@@ -43,6 +43,8 @@ REQUIRED = ["Trans Date", "Trans Code", "Amount Excl", "Is Debit", "Project Code
 # Raw header names that differ between exports
 RAW_ALIASES = {"GL Contra Code": "AE"}  # raw file has the contra code under column AE (no header match needed)
 
+REPORT_VERSION = "v3 - Sales = (L=1 and K>0) + (L=0 and K<0)"
+
 HEADER_ROW = 2
 FIRST_DATA_ROW = 3
 RANGE_END = 5000          # formulas cover up to this row so pasted/extra rows are still counted
@@ -164,6 +166,7 @@ def build_movement_workbook(df: pd.DataFrame) -> tuple[bytes, list[str]]:
     # ---- per-branch block ----
     branches = ordered_branches(df)
     extras = [b for b in branches if b not in BRANCH_ORDER]
+    ws["S1"] = REPORT_VERSION[:2]
     ws["S2"] = "store account"
     ws["S3"] = "Sales"
     grey = PatternFill("solid", fgColor="B7B7B7")

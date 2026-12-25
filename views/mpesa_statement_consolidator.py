@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from converter import build_workbook, load_branches, mapping_csv, output_name, process_zip
+import movement_batch as _mb
 from movement_batch import (branch_totals, build_movement_workbook,
                             movement_output_name, read_movement)
 from summary_sheet import add_summary_sheet
@@ -209,6 +210,7 @@ if mv_df is not None:
     mm[1].metric("Sales (all branches)", f"{totals['Sales'].sum():,.2f}", border=True)
     mm[2].metric("Transactions", len(mv_df), border=True)
 
+    st.caption(f"Movement batch module: {_mb.REPORT_VERSION} · {_mb.__file__}")
     mv_bytes, mv_extra = build_movement_workbook(mv_df)
     if mv_extra:
         st.warning(
